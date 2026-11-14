@@ -100,7 +100,7 @@ const DEFAULT_CONFIG_MOCK: IConfig = {
   server_settings: {
     server_url: "https://localhost:8080",
     live_reporting_disabled: false,
-    enable_analytics: true,
+    enable_analytics: false,
     deferred_save_host: false,
     discard_reports_data: false,
     ai_features_disabled: false,
