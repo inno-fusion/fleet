@@ -4339,6 +4339,9 @@ func (svc *Service) GetMDMAppleCSR(ctx context.Context) ([]byte, error) {
 		return nil, ctxerr.Wrap(ctx, err, "generate APNS cert and key")
 	}
 
+	if svc.config.MDM.AppleMDMVendorCert != "" || svc.config.MDM.AppleMDMVendorKey != "" || svc.config.MDM.AppleMDMVendorChain != "" {
+		return apple_mdm.SignAPNSCSRLocally(apnsCSR, svc.config.MDM.AppleMDMVendorCert, svc.config.MDM.AppleMDMVendorKey, svc.config.MDM.AppleMDMVendorChain)
+	}
 	// Submit CSR to fleetdm.com for signing
 	websiteClient := fleethttp.NewClient(fleethttp.WithTimeout(10 * time.Second))
 
