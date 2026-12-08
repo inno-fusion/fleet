@@ -7,10 +7,12 @@ import createMockUser from "__mocks__/userMock";
 import autofillAPI, {
   IAutofillConfigProfileContentResponse,
   IAutofillConfigProfileNameDescriptionResponse,
+  IAutofillModelsResponse,
 } from "services/entities/autofill";
 import labelsAPI from "services/entities/labels";
 import mdmAPI from "services/entities/mdm";
 import { createCustomRenderer, createMockRouter } from "test/test-utils";
+import local from "utilities/local";
 
 import AIProfileGenerator from "./AIProfileGenerator";
 import { GENERATION_TIMEOUT_MS, READING_STEP_MS } from "./useProfileGeneration";
@@ -97,6 +99,23 @@ const limitError = (retryAfter?: string, limit = 15) => ({
   },
 });
 
+const NO_GENERATOR: IAutofillModelsResponse = {
+  self_hosted: false,
+  models: [],
+  default_model: "",
+  timeout_seconds: 0,
+};
+
+const SELF_HOSTED: IAutofillModelsResponse = {
+  self_hosted: true,
+  models: [
+    { id: "gpt-6.1-sol", provider: "chatgpt" },
+    { id: "glm-5.3", provider: "ollama_chat" },
+  ],
+  default_model: "gpt-6.1-sol",
+  timeout_seconds: 90,
+};
+
 const appleOnly = {
   ...createMockConfig().mdm,
   enabled_and_configured: true,
@@ -167,6 +186,10 @@ describe("AIProfileGenerator", () => {
     jest
       .spyOn(autofillAPI, "getConfigProfileContent")
       .mockImplementation(() => content.promise);
+    // Still loading: no model picker, as upstream.
+    jest
+      .spyOn(autofillAPI, "getModels")
+      .mockReturnValue(new Promise(jest.fn()));
     jest.spyOn(labelsAPI, "summary").mockResolvedValue({ labels: [] });
     jest
       .spyOn(mdmAPI, "uploadProfile")
@@ -176,6 +199,7 @@ describe("AIProfileGenerator", () => {
   afterEach(() => {
     jest.useRealTimers();
     jest.restoreAllMocks();
+    local.clear();
   });
 
   it("moves the button left of the instructions' scroll bar when one shows", () => {
@@ -827,5 +851,60 @@ describe("AIProfileGenerator", () => {
         .instructions
     ).toBe("Turn off AirDrop and Handoff");
     expect(screen.getByText("Reading request")).toBeInTheDocument();
+  });
+  describe("with a self-hosted AI generator", () => {
+    beforeEach(() => {
+      jest.mocked(autofillAPI.getModels).mockResolvedValue(SELF_HOSTED);
+    });
+
+    it("offers its models, preselects the default, and sends the one picked", async () => {
+      const { user } = renderGenerator();
+      const picker = await screen.findByRole("combobox", { name: "Model" });
+      expect(screen.getByText("gpt-6.1-sol")).toBeInTheDocument();
+      await user.click(picker);
+      await user.click(screen.getByText("glm-5.3"));
+      typeInstructions("Turn off AirDrop");
+      clickGenerate();
+      expect(autofillAPI.getConfigProfileContent).toHaveBeenCalledWith(
+        expect.objectContaining({ model: "glm-5.3" })
+      );
+      expect(local.getItem("ai_profile_generator_model")).toBe("glm-5.3");
+    });
+
+    it("leaves the model to the generator when the remembered one is gone", async () => {
+      local.setItem("ai_profile_generator_model", "retired-model");
+      renderGenerator();
+      await screen.findByRole("combobox", { name: "Model" });
+      expect(screen.getByText("gpt-6.1-sol")).toBeInTheDocument();
+      typeInstructions("Turn off AirDrop");
+      clickGenerate();
+      expect(
+        jest.mocked(autofillAPI.getConfigProfileContent).mock.calls[0][0]
+      ).toHaveProperty("model", undefined);
+    });
+
+    it("waits as long as Fleet waits for the generator before giving up", async () => {
+      const { router } = renderGenerator();
+      await screen.findByRole("combobox", { name: "Model" });
+      jest.useFakeTimers();
+      typeInstructions("Turn off AirDrop");
+      clickGenerate();
+      act(() => jest.advanceTimersByTime(90000));
+      expect(router.push).not.toHaveBeenCalled();
+      act(() => jest.advanceTimersByTime(5000));
+      expect(router.push).toHaveBeenCalledWith({
+        ...MANUAL_LOCATION,
+        state: { aiTimedOut: true },
+      });
+    });
+  });
+
+  it("offers no model without a self-hosted generator", async () => {
+    jest.mocked(autofillAPI.getModels).mockResolvedValue(NO_GENERATOR);
+    renderGenerator();
+    await act(() => Promise.resolve());
+    expect(
+      screen.queryByRole("combobox", { name: "Model" })
+    ).not.toBeInTheDocument();
   });
 });

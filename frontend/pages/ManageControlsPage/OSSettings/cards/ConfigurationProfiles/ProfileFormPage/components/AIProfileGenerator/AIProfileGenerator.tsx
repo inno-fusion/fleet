@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useQuery } from "react-query";
 import { InjectedRouter } from "react-router";
 
 import Button from "components/buttons/Button";
@@ -18,8 +19,12 @@ import TooltipWrapper from "components/TooltipWrapper";
 import { AppContext } from "context/app";
 import { IMdmConfig } from "interfaces/config";
 import PATHS from "router/paths";
-import { AutofillConfigProfilePlatform } from "services/entities/autofill";
+import autofillAPI, {
+  AutofillConfigProfilePlatform,
+  IAutofillModelsResponse,
+} from "services/entities/autofill";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
+import local from "utilities/local";
 import { pluralize } from "utilities/strings/stringUtils";
 
 import { getDiskEncryptionSettingsMessage } from "../../../components/ProfileUploader/helpers";
@@ -40,6 +45,11 @@ export const MAX_INSTRUCTIONS_LENGTH = 2000;
 
 const OS_SETTINGS_LEARN_MORE_URL = "https://fleetdm.com/os-settings";
 const LIMIT_LEARN_MORE_URL = `${LEARN_MORE_ABOUT_BASE_LINK}/build-configuration-profiles-with-ai`;
+
+const MODEL_STORAGE_KEY = "ai_profile_generator_model";
+// Fleet reports its own timeout when it gives up on a self-hosted generator,
+// so the page waits a little longer than Fleet does.
+const SELF_HOSTED_TIMEOUT_MARGIN_MS = 5000;
 
 // The arrow overlaps the default offset, leaving no gap above the button.
 const ACTION_TIP_OFFSET = 10;
@@ -246,6 +256,34 @@ const AIProfileGenerator = ({
     )?.value
   );
   const [instructions, setInstructions] = useState("");
+  // Only a self-hosted AI generator offers models to pick from.
+  const { data: aiModels } = useQuery<IAutofillModelsResponse, Error>(
+    ["autofill_models"],
+    () => autofillAPI.getModels(),
+    { refetchOnWindowFocus: false, retry: false }
+  );
+  const modelOptions = aiModels?.self_hosted
+    ? aiModels.models.map(({ id, provider }) => ({
+        label: id,
+        value: id,
+        helpText: provider,
+      }))
+    : [];
+  const isOffered = (id?: string) =>
+    modelOptions.some(({ value }) => value === id);
+  const [pickedModel, setPickedModel] = useState(
+    () => local.getItem(MODEL_STORAGE_KEY) ?? undefined
+  );
+  // A remembered model the generator no longer offers falls back to its
+  // default.
+  const model = isOffered(pickedModel) ? pickedModel : undefined;
+  const shownModel =
+    model ??
+    (isOffered(aiModels?.default_model) ? aiModels?.default_model : undefined);
+  const timeoutMs =
+    aiModels?.self_hosted && aiModels.timeout_seconds > 0
+      ? aiModels.timeout_seconds * 1000 + SELF_HOSTED_TIMEOUT_MARGIN_MS
+      : undefined;
   // Edits to the title and summary made before the profile arrives.
   const [edits, setEdits] = useState<{ name?: string; description?: string }>(
     {}
@@ -277,6 +315,8 @@ const AIProfileGenerator = ({
       platform,
       // as the upload does: left out for Unassigned and on Free
       fleetId: isPremiumTier && teamId > 0 ? teamId : undefined,
+      model,
+      timeoutMs,
     });
   };
 
@@ -461,6 +501,24 @@ const AIProfileGenerator = ({
             setPlatform(option?.value as AutofillConfigProfilePlatform)
           }
         />
+        {modelOptions.length > 0 && (
+          <DropdownWrapper
+            label="Model"
+            name="model"
+            ariaLabel="Model"
+            className={`${baseClass}__model`}
+            options={modelOptions}
+            value={shownModel}
+            isSearchable
+            onChange={(option) => {
+              if (option?.value) {
+                setPickedModel(option.value);
+                local.setItem(MODEL_STORAGE_KEY, option.value);
+              }
+            }}
+            helpText="The model on your AI gateway that writes the profile."
+          />
+        )}
         <FormField label="Instructions" name="instructions">
           <PromptBox
             value={instructions}

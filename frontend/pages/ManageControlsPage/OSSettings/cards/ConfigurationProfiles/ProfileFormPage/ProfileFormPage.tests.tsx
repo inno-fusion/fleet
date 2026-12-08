@@ -7,6 +7,7 @@ import { createMockTeamSummary } from "__mocks__/teamMock";
 import createMockUser from "__mocks__/userMock";
 import { notify } from "components/ToastNotification";
 import { IMdmProfile } from "interfaces/mdm";
+import autofillAPI from "services/entities/autofill";
 import configProfileAPI from "services/entities/config_profiles";
 import labelsAPI from "services/entities/labels";
 import mdmAPI from "services/entities/mdm";
@@ -191,6 +192,10 @@ describe("ProfileFormPage", () => {
       userTeams: [createMockTeamSummary({ id: 0, name: "No fleet" })],
       handleTeamChange: jest.fn(),
     });
+    // Still loading: no model picker, as upstream.
+    jest
+      .spyOn(autofillAPI, "getModels")
+      .mockReturnValue(new Promise(jest.fn()));
     jest.spyOn(labelsAPI, "summary").mockResolvedValue({ labels: [] });
     jest
       .spyOn(mdmAPI, "uploadProfile")
