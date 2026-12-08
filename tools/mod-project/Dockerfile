@@ -7,7 +7,7 @@ LABEL org.opencontainers.image.title="0xMetaLabs Fleet research fork" \
       org.opencontainers.image.version="${RELEASE_VERSION}" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" \
       org.opencontainers.image.licenses="MIT AND LicenseRef-Fleet-EE"
-RUN apk --no-cache add ca-certificates && apk --no-cache upgrade openssl libcrypto3 libssl3 \
+RUN apk --no-cache add ca-certificates && apk --no-cache upgrade openssl libcrypto3 libssl3 zlib \
     && addgroup -S fleet && adduser -S fleet -G fleet
 COPY binaries/linux-${TARGETARCH}/fleet binaries/linux-${TARGETARCH}/fleetctl /usr/bin/
 COPY licenses/ /usr/share/licenses/fleet/
