@@ -91,9 +91,6 @@ def main():
 def build_release(version, output, revision, branch, upstream_tag=None, upstream_commit=None):
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     environment = dict(os.environ)
-    # Upstream's AI profile builder UI sends prompts to fleetdm.com; never let a caller's
-    # shell switch it on in a release build.
-    environment.pop("SHOW_AI_PROFILE_BUILDER", None)
     environment.setdefault("GOMAXPROCS", "3")
     environment["GOFLAGS"] = "-p=3 -mod=readonly"
     run("yarn", "install", "--frozen-lockfile", "--non-interactive", env=dict(environment, NODE_ENV="development"))
@@ -104,7 +101,6 @@ def build_release(version, output, revision, branch, upstream_tag=None, upstream
     binaries.mkdir()
     provenance = {"version": version + "-mod", "revision": revision, "branch": branch,
                   "upstream_version": version, "upstream_tag": upstream_tag, "upstream_commit": upstream_commit,
-                  "frontend_feature_flags": {"SHOW_AI_PROFILE_BUILDER": None},
                   "build_date": date, "artifacts": [],
                   "source_isolation": "fresh detached worktree; locked dependencies; fresh generated assets"}
     for name, targets in (("fleet", [("linux", "arm64"), ("linux", "amd64")]),
@@ -148,6 +144,10 @@ def build_release(version, output, revision, branch, upstream_tag=None, upstream
     shutil.copy2(ROOT / "LICENSE", licenses / "LICENSE")
     shutil.copy2(ROOT / "ee/LICENSE", licenses / "LICENSE-EE")
     shutil.copy2(ROOT / "tools/mod-project/Dockerfile", output / "Dockerfile")
+    # The AI generator image's build context, with the website code from this same revision.
+    ai_context = output / "ai-generator"
+    run("node", ROOT / "tools/mod-project/ai-generator/prepare.js", ROOT, ai_context)
+    provenance["ai_generator_context"] = {"path": ai_context.name, "sha256": tree_digest(ai_context)}
     provenance["macos_signing"] = "ad-hoc only; no Developer ID or notarization claimed"
     for asset in sorted(output.iterdir()):
         if asset.is_file():
@@ -168,6 +168,15 @@ def make_archive(output, label, binary, use_zip):
         with tarfile.open(output / (label + ".tar.gz"), "w:gz") as archive:
             for source, name in files:
                 archive.add(source, arcname=label + "/" + name)
+
+
+def tree_digest(directory):
+    """One sha256 over every file's relative path and contents, so a build context can be compared."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in directory.rglob("*") if p.is_file()):
+        digest.update(path.relative_to(directory).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
 
 
 def write_checksums(output):
