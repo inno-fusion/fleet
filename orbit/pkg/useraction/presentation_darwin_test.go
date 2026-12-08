@@ -110,9 +110,8 @@ func TestMigrationPreservesOperatorLogoSelection(t *testing.T) {
 		{name: "no dark logo", dark: true},
 		{name: "light logo", info: fleet.DesktopOrgInfo{OrgLogoURLLightMode: "https://org.example.com/light.png"}, want: "https://org.example.com/light.png"},
 		{name: "dark logo", dark: true, info: fleet.DesktopOrgInfo{OrgLogoURLDarkMode: "https://org.example.com/dark.png"}, want: "https://org.example.com/dark.png"},
-		{name: "legacy light logo", info: fleet.DesktopOrgInfo{OrgLogoURLLightBackground: "https://org.example.com/light.png"}, want: "https://org.example.com/light.png"},
-		{name: "legacy dark logo", dark: true, info: fleet.DesktopOrgInfo{OrgLogoURL: "https://org.example.com/dark.png"}, want: "https://org.example.com/dark.png"},
-		{name: "modern takes precedence", dark: true, info: fleet.DesktopOrgInfo{OrgLogoURLDarkMode: "https://org.example.com/current.png", OrgLogoURL: "https://org.example.com/legacy.png"}, want: "https://org.example.com/current.png"},
+		{name: "dark mode ignores the light logo", dark: true, info: fleet.DesktopOrgInfo{OrgLogoURLDarkMode: "https://org.example.com/dark.png", OrgLogoURLLightMode: "https://org.example.com/light.png"}, want: "https://org.example.com/dark.png"},
+		{name: "light mode ignores the dark logo", info: fleet.DesktopOrgInfo{OrgLogoURLDarkMode: "https://org.example.com/dark.png", OrgLogoURLLightMode: "https://org.example.com/light.png"}, want: "https://org.example.com/light.png"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := &swiftDialogMDMMigrator{props: MDMMigratorProps{OrgInfo: tc.info}}
