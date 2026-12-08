@@ -4342,6 +4342,12 @@ func (svc *Service) GetMDMAppleCSR(ctx context.Context) ([]byte, error) {
 	if svc.config.MDM.AppleMDMVendorCert != "" || svc.config.MDM.AppleMDMVendorKey != "" || svc.config.MDM.AppleMDMVendorChain != "" {
 		return apple_mdm.SignAPNSCSRLocally(apnsCSR, svc.config.MDM.AppleMDMVendorCert, svc.config.MDM.AppleMDMVendorKey, svc.config.MDM.AppleMDMVendorChain)
 	}
+	// Research mode has no fleetdm.com account to sign with, so the CSR, which names the org and the admin, stays
+	// on this server.
+	if lic, ok := license.FromContext(ctx); ok && lic.GetTier() == fleet.TierResearch {
+		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("request_csr",
+			"Research mode signs APNs CSRs locally only. Set mdm.apple_mdm_vendor_cert, mdm.apple_mdm_vendor_key and mdm.apple_mdm_vendor_chain."))
+	}
 	// Submit CSR to fleetdm.com for signing
 	websiteClient := fleethttp.NewClient(fleethttp.WithTimeout(10 * time.Second))
 
