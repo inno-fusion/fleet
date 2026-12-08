@@ -181,7 +181,6 @@ describe("LoginPage privacy", () => {
     const user = createMockUser();
     jest.spyOn(sessionsAPI, "login").mockResolvedValue({
       user,
-      available_teams: [],
       available_fleets: [],
       token: "session-token",
     });

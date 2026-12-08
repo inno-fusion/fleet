@@ -130,7 +130,10 @@ describe("AuthenticatedRoutes privacy", () => {
       const router = createMockRouter();
       renderWithAppContext(
         <ErrorBoundary fallback={<div>Error</div>}>
-          <AuthenticatedRoutes router={router} location={{ pathname: "/dashboard", search: "", hash: "" }}>
+          <AuthenticatedRoutes
+            router={router}
+            location={{ pathname: "/dashboard", search: "", hash: "" }}
+          >
             <div>Authenticated page</div>
           </AuthenticatedRoutes>
         </ErrorBoundary>,
@@ -155,7 +158,10 @@ describe("AuthenticatedRoutes privacy", () => {
     const router = createMockRouter();
     renderWithAppContext(
       <ErrorBoundary fallback={<div>Error</div>}>
-        <AuthenticatedRoutes router={router} location={{ pathname: "/dashboard", search: "", hash: "" }}>
+        <AuthenticatedRoutes
+          router={router}
+          location={{ pathname: "/dashboard", search: "", hash: "" }}
+        >
           <div>Authenticated page</div>
         </AuthenticatedRoutes>
       </ErrorBoundary>,

@@ -71,6 +71,7 @@ describe("MainContent app-wide banners", () => {
 
   it("does not show the licensed host limit banner in local research mode", () => {
     const render = createCustomRenderer({
+      withBackendMock: true,
       context: {
         app: {
           isPremiumTier: true,

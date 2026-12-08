@@ -63,7 +63,7 @@ describe("App bootstrap privacy", () => {
       config.mdm = {
         ...config.mdm,
         enabled_and_configured: false,
-        windows_enabled_and_configured: false,
+        windows_mdm_enabled: false,
         android_enabled_and_configured: false,
       };
       if (mode !== "default") {
@@ -76,7 +76,7 @@ describe("App bootstrap privacy", () => {
       const user = createMockUser({ gravatar_url: undefined });
       jest.spyOn(usersAPI, "me").mockResolvedValue({
         user,
-        available_teams: [],
+        available_fleets: [],
         settings: { hidden_host_columns: [] },
       });
       jest.spyOn(configAPI, "loadAll").mockResolvedValue(config);
