@@ -161,9 +161,10 @@ Known follow-ups, recorded rather than changed:
 - `tools/hangar` (developer tool, not shipped) compares `tier == "premium"` and
   treats research as Free. Stock 5.0.0 `fleetctl` adds client-side Premium checks;
   use the fork's build.
-- Orbit: `orbit/CHANGELOG.md` on this branch tops at 1.62.1, as in 4.96.0, while
-  `orbit-v1.64.0` adds the AI session tables. Build agents from a branch cut from
-  `orbit-v1.64.0`, not from this one.
+- Orbit: `orbit/CHANGELOG.md` on this branch tops at 1.64.0, but its `orbit/` tree
+  has unreleased changes beyond upstream's `orbit-v1.64.0` tag (82 files). Agents are
+  built from `agents-v1.64.0` (that tag plus the fork's orbit presentation changes),
+  not from this branch.
 
 ## Recorded evidence: fleet-v4.96.0 replay (2026-11-24)
 
