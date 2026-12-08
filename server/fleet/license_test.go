@@ -56,9 +56,14 @@ func TestLicenseEntitlements(t *testing.T) {
 func TestResearchLicensePreservesRoleRequirements(t *testing.T) {
 	t.Parallel()
 	lic := LicenseInfo{Tier: TierResearch}
+	premium := UserPayload{GlobalRole: ptr.String(RoleObserverPlus)}
+	require.NoError(t, ValidateUserRoles(true, premium, lic))
+	require.ErrorIs(t, ValidateUserRoles(true, premium, LicenseInfo{Tier: TierFree}), ErrMissingLicense)
+
+	// Fleet 5 lets Free assign API-only global GitOps; research still enforces the API-only rule.
 	payload := UserPayload{GlobalRole: ptr.String(RoleGitOps), APIOnly: ptr.Bool(true)}
 	require.NoError(t, ValidateUserRoles(true, payload, lic))
-	require.ErrorIs(t, ValidateUserRoles(true, payload, LicenseInfo{Tier: TierFree}), ErrMissingLicense)
+	require.NoError(t, ValidateUserRoles(true, payload, LicenseInfo{Tier: TierFree}))
 
 	payload.APIOnly = ptr.Bool(false)
 	err := ValidateUserRoles(true, payload, lic)
