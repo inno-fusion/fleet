@@ -83,6 +83,19 @@ class ReleaseBuilderTests(unittest.TestCase):
             BUILDER.write_checksums(root)
             self.assertEqual((root / "checksums.txt").read_text(), expected)
 
+    def test_tree_digest_tracks_contents_and_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "website").mkdir()
+            (root / "website" / "router.js").write_text("const ROUTER_TIMEOUT_MS = 5000;")
+            first = BUILDER.tree_digest(root)
+            self.assertEqual(BUILDER.tree_digest(root), first)
+            (root / "website" / "router.js").write_text("const ROUTER_TIMEOUT_MS = 9000;")
+            changed = BUILDER.tree_digest(root)
+            self.assertNotEqual(changed, first)
+            (root / "website" / "router.js").rename(root / "router.js")
+            self.assertNotEqual(BUILDER.tree_digest(root), changed)
+
     def test_malformed_version_fails_before_build(self):
         with tempfile.TemporaryDirectory() as temporary:
             result = subprocess.run([sys.executable, str(BUILDER.__file__), "--version", "v4.94.1",

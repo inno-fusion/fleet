@@ -1,0 +1,17 @@
+{
+  "name": "fleet-mod-ai-generator",
+  "private": true,
+  "description": "Runs the fleetdm.com AI configuration profile generator and policy interpreter from this Fleet release against a self-hosted, OpenAI- or Anthropic-compatible LLM gateway.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@sailshq/lodash": "3.10.7",
+    "machine": "15.2.3"
+  }
+}
