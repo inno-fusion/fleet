@@ -201,7 +201,7 @@ func TestAndroidCronsUseConfiguredProvider(t *testing.T) {
 				noopActivity := func(context.Context, *fleet.User, fleet.ActivityDetails) error { return nil }
 				switch job {
 				case "profiles":
-					sch, err = newAndroidMDMProfileManagerSchedule(ctx, "test", ds, logger, "license", cfg, config.AndroidAgentConfig{}, 100, redistest.NopRedis())
+					sch, err = newAndroidMDMProfileManagerSchedule(ctx, "test", ds, logger, "license", cfg, config.AndroidAgentConfig{}, 100, redistest.NopRedis(), false)
 				case "devices":
 					sch, err = newAndroidMDMDeviceReconcilerSchedule(ctx, "test", ds, logger, "license", cfg, noopActivity)
 				case "commands":
