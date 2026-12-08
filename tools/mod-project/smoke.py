@@ -55,6 +55,13 @@ def main():
     request("PATCH", "/api/v1/fleet/config", {"server_settings": {"enable_analytics": True}}, token)
     config, _ = request("GET", "/api/v1/fleet/config", token=token)
     check(config["server_settings"]["enable_analytics"] is False, "API cannot re-enable analytics")
+    models, _ = request("GET", "/api/v1/fleet/autofill/models", token=token)
+    check(models["self_hosted"] is False and models["models"] == [], "no AI generator configured, so no models offered")
+    for path, payload in (("/api/v1/fleet/autofill/policy", {"sql": "SELECT 1;"}),
+                          ("/api/v1/fleet/autofill/configuration_profile/name_description",
+                           {"natural_language_instructions": "Turn off AirDrop", "platform": "apple"})):
+        refused, _ = request("POST", path, payload, token, expected=(400,))
+        check("ai.generator_url" in json.dumps(refused), path + " refuses instead of calling fleetdm.com")
     request("POST", "/api/v1/fleet/fleets", {"name": "Unauthorized"}, expected=(401,))
     check(True, "anonymous premium mutation denied")
     if args.expected_tier == "research":
@@ -80,6 +87,12 @@ def main():
         check("google" in (config.get("conditional_access") or {}), "Google conditional access status (new in 4.96.0) is shown in research")
         request("POST", "/api/v1/fleet/conditional_access/google", {}, token, expected=(422,))
         check(True, "Google conditional access (new in 4.96.0) passes the Premium gate in research and validates input")
+        policy, _ = request("POST", "/api/v1/fleet/policies", {
+            "name": "Research smoke policy", "query": "SELECT 1;", "fleet_id": team["id"], "critical": True,
+        }, token)
+        check(bool(policy.get("policy")), "unified policies endpoint (new in 5.0.0) takes fleet_id and Premium fields in research")
+        request("GET", "/api/v1/fleet/hosts/999999/ai_sessions", token=token, expected=(404,))
+        check(True, "host AI sessions (new in 5.0.0) pass the Premium gate in research")
         request("DELETE", f"/api/v1/fleet/fleets/{team['id']}", token=token, expected=(200, 204))
         check(True, "created fleet removed through EE service")
     else:
@@ -90,6 +103,11 @@ def main():
         check("google" not in (config.get("conditional_access") or {}), "Google conditional access status (new in 4.96.0) is hidden in free")
         request("POST", "/api/v1/fleet/conditional_access/google", {}, token, expected=(402,))
         check(True, "Google conditional access (new in 4.96.0) stays Premium-only in free")
+        request("POST", "/api/v1/fleet/policies", {"name": "Free critical", "query": "SELECT 1;", "critical": True},
+                token, expected=(400, 402))
+        check(True, "Premium policy fields (5.0.0 unified endpoint) stay Premium-only in free")
+        request("GET", "/api/v1/fleet/hosts/999999/ai_sessions", token=token, expected=(402,))
+        check(True, "host AI sessions (new in 5.0.0) stay Premium-only in free")
     print("SMOKE PASS: " + args.expected_tier)
     if args.browser:
         import os
