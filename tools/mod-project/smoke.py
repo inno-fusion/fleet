@@ -62,11 +62,11 @@ def main():
         team = team_response.get("fleet", team_response.get("team"))
         assert isinstance(team, dict), "create fleet returned no fleet object"
         check(team["id"] > 0, "actual EE service creates a fleet without a signed license")
-        query, _ = request("POST", "/api/v1/fleet/queries", {
-            "name": "Research smoke query", "query": "SELECT 1;", "team_id": team["id"],
+        report, _ = request("POST", "/api/v1/fleet/reports", {
+            "name": "Research smoke report", "query": "SELECT 1;", "fleet_id": team["id"],
             "interval": 3600, "platform": "darwin", "description": "Disposable smoke test",
         }, token)
-        check(bool(query.get("query", query.get("report"))), "team-scoped query creation works")
+        check(bool(report.get("report")), "fleet-scoped report creation works")
         user, _ = request("POST", "/api/v1/fleet/users/admin", {
             "name": "Mod smoke observer", "email": "observer@example.test", "password": password,
             "global_role": "observer", "api_only": False, "admin_forced_password_reset": False,
