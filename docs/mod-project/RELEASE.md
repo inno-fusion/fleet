@@ -1,15 +1,17 @@
-# Fleet v4.96.0 mod release
+# Fleet v5.0.0 mod release
 
 ## Release layout
 
-- Upstream: `fleet-v4.96.0` at `74050d0ebf40a13febb3b1a1d9273072a9a9a9a0`.
-- Fork version branch: `v4.96.0`. Maintenance ref: `cherry`. Upstream also tags
+- Upstream: `fleet-v5.0.0` at `640c9bed79478a129ee232d927d1bc0bd6624abc`.
+- Fork version branch: `v5.0.0`. Maintenance ref: `cherry`. Upstream also tags
   `vX.Y.Z`, so in git commands always write the branch as `refs/heads/vX.Y.Z`.
-- Fork source tag: `v4.96.0-mod`. Do not move upstream tags or earlier `-mod` tags.
-- Server image: `ghcr.io/inno-fusion/fleet:v4.96.0-<sha7>` (immutable, what deploys
-  use), plus `:v4.96.0` and `:latest`, for Linux ARM64 and AMD64. Use the verified
+- Fork source tag: `v5.0.0-mod`. Do not move upstream tags or earlier `-mod` tags.
+- Server image: `ghcr.io/inno-fusion/fleet:v5.0.0-<sha7>` (immutable, what deploys
+  use), plus `:v5.0.0` and `:latest`, for Linux ARM64 and AMD64. Use the verified
   manifest digest for deployment.
-- Server/CLI version: `4.96.0-mod`, with the exact version-branch commit embedded.
+- AI generator image: `ghcr.io/inno-fusion/fleet-ai:v5.0.0-<sha7>`, built from the same
+  commit's `<output>/ai-generator` context (see README, "Self-hosted AI generator").
+- Server/CLI version: `5.0.0-mod`, with the exact version-branch commit embedded.
 - The server binary embeds the dashboard. There is no separate frontend container.
 - MySQL and Redis are dependencies, not modified applications: use maintained,
   pinned official images and persistent MySQL storage.
@@ -39,14 +41,19 @@ On a clean macOS checkout with repository-supported Go/Node, Yarn, Zig, Xcode
 command-line tools:
 
 ```bash
-python3 tools/mod-project/build-release.py --version 4.96.0 --output "$HOME/fleet-release-output"
+python3 tools/mod-project/build-release.py --version 5.0.0 --output "$HOME/fleet-release-output"
 docker buildx build --platform linux/arm64,linux/amd64 \
-  --build-arg RELEASE_VERSION=4.96.0-mod \
+  --build-arg RELEASE_VERSION=5.0.0-mod \
   --build-arg SOURCE_REVISION="$(git rev-parse HEAD)" \
-  -t "ghcr.io/inno-fusion/fleet:v4.96.0-$(git rev-parse --short=7 HEAD)" \
-  -t ghcr.io/inno-fusion/fleet:v4.96.0 \
+  -t "ghcr.io/inno-fusion/fleet:v5.0.0-$(git rev-parse --short=7 HEAD)" \
+  -t ghcr.io/inno-fusion/fleet:v5.0.0 \
   -t ghcr.io/inno-fusion/fleet:latest \
   --push "$HOME/fleet-release-output"
+docker buildx build --platform linux/arm64,linux/amd64 \
+  --build-arg RELEASE_VERSION=5.0.0-mod \
+  --build-arg SOURCE_REVISION="$(git rev-parse HEAD)" \
+  -t "ghcr.io/inno-fusion/fleet-ai:v5.0.0-$(git rev-parse --short=7 HEAD)" \
+  --push "$HOME/fleet-release-output/ai-generator"
 ```
 
 Builders that can't do both platforms in one run build each architecture, push it
@@ -56,7 +63,7 @@ Server cross-builds require CGO and static musl linking for SQLite/FTS5; do not
 substitute `CGO_ENABLED=0` just because that binary compiles. Fleet's vulnerability
 queries use SQLite at runtime. Zig supplies architecture-matched C toolchains.
 The native client components have their own upstream versions, separate from
-Fleet server's 4.96.0. Do not stamp Orbit/Desktop with the server version.
+Fleet server's 5.0.0. Do not stamp Orbit/Desktop with the server version.
 
 The builder creates a fresh detached worktree at the committed source revision,
 installs locked dependencies there, and regenerates all dashboard/bindata assets.
@@ -100,8 +107,8 @@ No deployment or enrollment is performed by publishing this release.
 5. Download the locally signed CSR, submit it to Apple's Push Certificates
    Portal, then upload the APNs certificate. Preserve that Apple account/topic
    and renew the same identity annually. Approval alone is not the certificate.
-6. If using Apple Business Manager automated enrollment, add the proper ABM
-   server token and assign the device; manual enrollment does not require ADE.
+6. If using Apple Business (formerly Apple Business Manager) automated enrollment,
+   add its server token and assign the device; manual enrollment does not require ADE.
 7. Enroll one disposable/pilot device. On Mac generate a fleetd package privately
    with matching `fleetctl`; inspect its URL/certificate/enrollment settings first.
    Verify MDM profile, APNs command delivery and inventory before adding policies.
@@ -109,6 +116,28 @@ No deployment or enrollment is performed by publishing this release.
 
 Actual Apple portal acceptance, APNs traffic and hardware enrollment require
 real credentials and a pilot device; synthetic CSR tests do not establish them.
+
+## Fleet 5 upgrade prerequisites
+
+- Fleet 5 refuses to start if a removed setting is set: `mdm.apple_bm_*` (now
+  `mdm.apple_business_*`), `osquery.enable_async_host_processing` and
+  `osquery.async_host_*`, `osquery.min_software_last_opened_at_diff` and
+  `upgrades.allow_missing_migrations`. Check the deployment's env and config for their
+  `FLEET_` names before deploying.
+- The static SCEP challenge for manually downloaded enrollment profiles is off by
+  default (`mdm.apple_scep_static_challenge_enabled`). Profiles downloaded before the
+  upgrade stop working for new enrollments unless it is turned back on.
+- `/version` is gone. Health checks use `/healthz`; the authenticated version is
+  `GET /api/latest/fleet/version`.
+- `fleetctl` 4 gets HTTP 426. Replace every `fleetctl` that ops scripts and scheduled
+  jobs use with the 5.0.0-mod build in the same change window.
+- The 4.96 to 5.0 migrations rewrite settings and drop tables and have no down
+  steps. `fleet serve` won't start until they have run, so rehearse `fleet prepare db`
+  on a copy of production data first, and roll back with the previous image plus the
+  pre-deploy dump, never the image alone.
+- A policy has one automation. Migrations keep a policy's script or software
+  automation and drop its failing-policy webhook, so a check that ran a script and
+  alerted needs a second, alert-only policy.
 
 ## Future updates
 
@@ -124,6 +153,8 @@ Rebuild/test the actual container and verify all remote branch, image and asset 
 before moving the `cherry` ref.
 
 Orbit and Fleet Desktop for Macs are built, signed, notarized and published to the
-private TUF server separately (operator scripts outside this repository), from the
-same version branch. When upstream ships a new Orbit, rebuild them from that branch
-so the agent-side presentation changes reach devices.
+private TUF server separately (operator scripts outside this repository), from an
+`agents-vX.Y.Z` branch made from upstream's `orbit-vX.Y.Z` tag plus the fork's agent
+presentation commit. A Fleet release's `orbit/` tree can carry unreleased changes
+beyond the Orbit version its changelog names, so never build agents from the server's
+version branch under that label.
