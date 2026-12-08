@@ -1021,6 +1021,7 @@ type FleetConfig struct {
 	GoogleConditionalAccess    GoogleConditionalAccessConfig    `yaml:"google_conditional_access"`
 	ConditionalAccess          ConditionalAccessConfig          `yaml:"conditional_access"`
 	WebSocket                  WebSocketConfig                  `yaml:"websocket"`
+	AI                         AIConfig                         `yaml:"ai"`
 
 	// Deprecated: "packaging" fields were used for "Fleet Sandbox" which doesn't exist anymore.
 	Packaging PackagingConfig
@@ -1147,6 +1148,16 @@ type MicrosoftCompliancePartnerConfig struct {
 	// ClientID is the client ID of Fleet's multi-tenant Entra app, the audience of the
 	// device ID tokens reported by macOS hosts.
 	ClientID string `yaml:"client_id"`
+}
+
+// AIConfig points Fleet's AI features at a self-hosted generator instead of fleetdm.com.
+type AIConfig struct {
+	// GeneratorURL is the base URL of a service that answers fleetdm.com's profile generator and policy
+	// description APIs (tools/mod-project/ai-generator). Empty turns the AI features off, since this build
+	// never sends them to fleetdm.com.
+	GeneratorURL string `yaml:"generator_url"`
+	// GeneratorTimeout bounds each AI request to the generator. It must stay below the HTTP write timeout.
+	GeneratorTimeout time.Duration `yaml:"generator_timeout"`
 }
 
 // GoogleConditionalAccessConfig holds the server configuration for Google conditional access.
@@ -2350,6 +2361,8 @@ func (man Manager) addConfigs() {
 	man.addConfigString("microsoft_compliance_partner.proxy_uri", "https://fleetdm.com", "URI of the Microsoft Compliance Partner proxy (for development/testing)")
 	man.addConfigString("microsoft_compliance_partner.client_id", DefaultMicrosoftCompliancePartnerClientID, "Client ID of Fleet's Microsoft Compliance Partner Entra app (for development/testing)")
 	man.addConfigString("google_conditional_access.proxy_uri", "https://fleetdm.com", "URI of the Google conditional access relay (for development/testing)")
+	man.addConfigString("ai.generator_url", "", "Base URL of a self-hosted AI generator to use instead of fleetdm.com for AI features")
+	man.addConfigDuration("ai.generator_timeout", 90*time.Second, "Timeout for each AI request to the self-hosted generator")
 
 	man.addConfigBool("partnerships.enable_primo", false, "Disables the ability to manage multiple fleets in an instance, even in premium tier")
 
@@ -2787,6 +2800,10 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 		},
 		GoogleConditionalAccess: GoogleConditionalAccessConfig{
 			ProxyURI: man.getConfigString("google_conditional_access.proxy_uri"),
+		},
+		AI: AIConfig{
+			GeneratorURL:     man.getConfigString("ai.generator_url"),
+			GeneratorTimeout: man.getConfigDuration("ai.generator_timeout"),
 		},
 		ConditionalAccess: ConditionalAccessConfig{
 			CertSerialFormat: man.getConfigString("conditional_access.cert_serial_format"),

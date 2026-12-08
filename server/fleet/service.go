@@ -1283,6 +1283,9 @@ type Service interface {
 	// saving it.
 	AutofillConfigProfileContent(ctx context.Context, instructions, platform string, teamID uint) (*AutofilledConfigProfile, error)
 
+	// AutofillModels lists the models the self-hosted AI generator offers, if one is configured.
+	AutofillModels(ctx context.Context) (*AutofillModels, error)
+
 	// UpdateMDMConfigProfile updates an existing configuration profile's
 	// contents and/or label targeting in place. Supported for Apple
 	// .mobileconfig profiles, Apple DDM declarations, Windows profiles, and

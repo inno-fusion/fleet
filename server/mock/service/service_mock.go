@@ -729,6 +729,8 @@ type AutofillConfigProfileNameDescriptionFunc func(ctx context.Context, instruct
 
 type AutofillConfigProfileContentFunc func(ctx context.Context, instructions string, platform string, teamID uint) (*fleet.AutofilledConfigProfile, error)
 
+type AutofillModelsFunc func(ctx context.Context) (*fleet.AutofillModels, error)
+
 type UpdateMDMConfigProfileFunc func(ctx context.Context, profileUUID string, profileName string, profile []byte, labelsInclude []string, labelsMembershipMode fleet.MDMLabelsMode, labelsExcludeAny []string, activation optjson.Slice[byte], description *string, selfService *bool, hidden *bool) error
 
 type ListMDMConfigProfilesFunc func(ctx context.Context, teamID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error)
@@ -2061,6 +2063,9 @@ type Service struct {
 
 	AutofillConfigProfileContentFunc        AutofillConfigProfileContentFunc
 	AutofillConfigProfileContentFuncInvoked bool
+
+	AutofillModelsFunc        AutofillModelsFunc
+	AutofillModelsFuncInvoked bool
 
 	UpdateMDMConfigProfileFunc        UpdateMDMConfigProfileFunc
 	UpdateMDMConfigProfileFuncInvoked bool
@@ -4946,6 +4951,13 @@ func (s *Service) AutofillConfigProfileContent(ctx context.Context, instructions
 	s.AutofillConfigProfileContentFuncInvoked = true
 	s.mu.Unlock()
 	return s.AutofillConfigProfileContentFunc(ctx, instructions, platform, teamID)
+}
+
+func (s *Service) AutofillModels(ctx context.Context) (*fleet.AutofillModels, error) {
+	s.mu.Lock()
+	s.AutofillModelsFuncInvoked = true
+	s.mu.Unlock()
+	return s.AutofillModelsFunc(ctx)
 }
 
 func (s *Service) UpdateMDMConfigProfile(ctx context.Context, profileUUID string, profileName string, profile []byte, labelsInclude []string, labelsMembershipMode fleet.MDMLabelsMode, labelsExcludeAny []string, activation optjson.Slice[byte], description *string, selfService *bool, hidden *bool) error {
