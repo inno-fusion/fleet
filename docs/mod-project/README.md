@@ -7,20 +7,22 @@ not a Fleet license or Google Android Management API approval.
 
 ## Baseline and activation
 
-- Release branch: `v4.96.0` (maintenance ref `cherry` once deployed). `mod-project`
+- Release branch: `v5.0.0` (maintenance ref `cherry` once deployed). `mod-project`
   keeps the original two-commit patch at `fleet-v4.94.1` for reference; do not
   replay from it.
-- Upstream release: `fleet-v4.96.0`.
-- Base commit: `74050d0ebf40a13febb3b1a1d9273072a9a9a9a0`.
-- Fork changes: every commit in `git log --reverse fleet-v4.96.0..refs/heads/v4.96.0`.
+- Upstream release: `fleet-v5.0.0`.
+- Base commit: `640c9bed79478a129ee232d927d1bc0bd6624abc`.
+- Fork changes: every commit in `git log --reverse fleet-v5.0.0..refs/heads/v5.0.0`.
   Upstream also publishes a lightweight tag `vX.Y.Z` on the same commit as
-  `fleet-vX.Y.Z`, and git prefers tags over branches, so a bare `v4.96.0` in a range
+  `fleet-vX.Y.Z`, and git prefers tags over branches, so a bare `v5.0.0` in a range
   names upstream's commit and the range comes out empty. Write `refs/heads/vX.Y.Z`.
 - Run GitOps and every license-sensitive `fleetctl` command with the fork-built
-  `fleetctl` of the same version. Upstream `fleetctl` treats tier `research` as Free
-  in its own client-side checks and silently skips fleet files, software, patch
-  deadline settings and Google conditional access. For the last one, `generate-gitops`
-  drops the setting and `gitops` then sends it as null, which disconnects it.
+  `fleetctl` of the same version. Fleet 5 refuses `fleetctl` 4 with HTTP 426.
+  Upstream `fleetctl` treats tier `research` as Free in its own client-side checks and
+  silently skips fleet files, software, patch deadline settings and Google conditional
+  access. For the last one, `generate-gitops` drops the setting and `gitops` then sends
+  it as null, which disconnects it. From 5.0.0 it also rejects `setup_experience` keys
+  and skips the Unassigned policy sync.
 - Enable local research features: `FLEET_LICENSE_LOCAL_RESEARCH=true`.
 - Leave `FLEET_LICENSE_KEY` unset in research mode. No signed license is invented.
 - Do not use `--dev` or `--dev_license` to activate this fork.
@@ -70,8 +72,8 @@ The existing Download CSR UI/GET API signs locally and keeps the original databa
 APNs private key for renewals. Upload the downloaded request to Apple's Push
 Certificates Portal, then upload the resulting APNs certificate through the normal
 Fleet UI. If any local signing setting is supplied, signing errors fail closed:
-there is no automatic fallback to Fleet's hosted signer. The obsolete POST/email
-CSR endpoint is intentionally unavailable in local-signing mode; use the GET flow.
+there is no automatic fallback to Fleet's hosted signer. Fleet 5.0.0 removed the
+POST/email CSR endpoint; use the GET flow.
 
 Local cryptographic tests use explicitly synthetic CA chains; they do not prove
 Apple portal acceptance. Renew the same APNs certificate using the same Apple
@@ -80,8 +82,9 @@ account/topic. Changing push identities can require device re-enrollment.
 The vendor chain may end in Apple's SHA-1 self-signed Apple Root CA; the local signer
 accepts that one self-signature while still verifying every other link. Local signing
 is selected only when at least one vendor setting is non-empty, so check the variable
-names exactly (`FLEET_MDM_APPLE_MDM_VENDOR_CERT`, `_KEY`, `_CHAIN`): a misspelled name
-leaves all three empty and Fleet's hosted signer is used.
+names exactly (`FLEET_MDM_APPLE_MDM_VENDOR_CERT`, `_KEY`, `_CHAIN`). With all three
+empty, research mode refuses to sign rather than send the CSR, which names the org and
+the admin, to fleetdm.com. Free and Premium use Fleet's hosted signer, as upstream.
 
 ## Own fleetd-base host and Platform SSO app IDs
 
@@ -140,13 +143,25 @@ Invalid explicit configuration aborts initialization rather than silently routin
 back to Fleet. Direct configuration requires a service-account JSON with project
 ID. Project APIs, quotas, IAM, Pub/Sub, organization binding, and Google's permissible
 usage/approval are still required. Existing Android enterprises belong to their
-original project/provider: switching a setting is not a migration. All three
-Android background jobs use the selected configuration and isolated authenticated
-clients, verifying the existing enterprise before any reconciliation. An
+original project/provider: switching a setting is not a migration. The profile,
+device and command reconcilers use the selected configuration and isolated
+authenticated clients, verifying the existing enterprise before any reconciliation.
+The other AMAPI paths (the software worker, the default-policy migrations and Pub/Sub
+checks) use the same routed client without that verification. An
 unverified absence fails closed without deleting enrollment or resetting devices.
 Automatic cleanup after external enterprise deletion is deliberately removed; an
 authorized administrator must explicitly disconnect after verifying the original
 provider/credentials.
+
+From Fleet 5.0.0 the server also calls `enterprises.devices.get` (Pub/Sub
+verification, the command reconciler and lock). A compatible proxy must implement it
+along with `enterprises.list/create/delete`, `signupUrls.create`,
+`devices.list/patch/delete/issueCommand`, `devices.operations.get`,
+`policies.patch/modifyPolicyApplications/removePolicyApplications`,
+`enrollmentTokens.create`, `applications.get` and `webApps.create`. It must answer 404
+only for a resource that doesn't exist in the enterprise, never for an unknown route
+or a foreign enterprise (use 403 or 501): Fleet reads a 404 from `devices.get` as the
+device being gone and can unenroll the host.
 
 Configure the standard Android integration/enrollment UI after the backend is
 ready. Google Pub/Sub notifications must reach the public HTTPS callback. Upstream's
@@ -170,17 +185,16 @@ blocked. This branch is not an air-gapped distribution or proof of zero Fleet-ow
 network dependencies. Configure independent services and verify egress before
 making that claim.
 
-Fleet 4.95.0 adds two surfaces that research mode turns on because they check
+Fleet 4.95.0 added two surfaces that research mode turns on because they check
 `IsPremium`:
 
 - The built-in MCP server (`POST /api/v1/fleet/mcp`), on by default for API-only users.
-  Set `server_settings.mcp_disabled: true` unless you use it.
-- AI configuration-profile generation (`/api/v1/fleet/autofill/configuration_profile/*`),
-  which forwards the admin's instructions to fleetdm.com. The dashboard only shows it
-  when webpack is built with `SHOW_AI_PROFILE_BUILDER`; the fork's release builder
-  removes that variable. `server_settings.ai_features_disabled: true` turns off all
-  hosted AI calls, including SQL policy descriptions. The fork records no usage count
-  for these generations.
+  It runs no model of its own: the MCP client (an n8n agent, say) brings one. Set
+  `server_settings.mcp_disabled: true` unless you use it.
+- AI configuration-profile generation and SQL policy descriptions. Fleet 5.0.0 makes
+  the AI profile builder the default Add profile view and registers the server with
+  fleetdm.com on first use. This fork never sends these requests to fleetdm.com: see
+  "Self-hosted AI generator".
 
 Fleet 4.96.0 adds one more, Google conditional access for iOS, iPadOS and Android
 (Settings > Integrations > Conditional access, `/api/v1/fleet/conditional_access/google`,
@@ -197,6 +211,56 @@ when Entra is configured, fleetd fetches a token from `login.microsoftonline.com
 through Company Portal and the server fetches Microsoft's signing keys. Nothing
 happens while Entra conditional access is unset. Agents built before 4.96.0 lack the
 token runner, so rebuild them before turning Entra on.
+
+Fleet 5.0.0 adds AI coding-agent session collection, which research mode turns on.
+With Orbit 1.64.0 or later, hosts report Claude Code, Codex, Copilot CLI, Cursor and
+Gemini CLI sessions from local transcript files (fleetd tables `ai_agent_sessions` and
+`ai_agent_session_messages`), with up to `osquery.ai_session_max_tool_calls` (default
+10000) tool calls per session, whose inputs can hold secrets. The server keeps them 30
+days in `host_ai_sessions` and `host_ai_session_events`, admins and maintainers can
+read them, and every MySQL dump includes them. Turn collection off with
+`server_settings.ai_sessions_disabled: true`, or keep sessions without tool calls with
+`osquery.ai_session_max_tool_calls: 0`.
+
+## Self-hosted AI generator
+
+Upstream sends configuration profile generation, profile names and descriptions, and
+SQL policy descriptions to fleetdm.com. This fork sends them to a generator you run,
+and refuses them when none is set:
+
+```yaml
+ai:
+  generator_url: http://fleet-ai:8080   # FLEET_AI_GENERATOR_URL
+  generator_timeout: 90s                # FLEET_AI_GENERATOR_TIMEOUT; keep it below the server's write timeout
+```
+
+`tools/mod-project/ai-generator` is that generator. It runs the fleetdm.com website's
+own generator code from the same Fleet commit, so prompts, schemas and profile checks
+match the release, and sends its model calls to an LLM gateway with an
+Anthropic-compatible `/v1/messages` API (LiteLLM, for one). Fleet sends it no license
+key and never registers. It answers only those three paths plus `/models` and
+`/healthz`, so keep it on an internal network.
+
+- `AI_GATEWAY_URL` and `AI_MODEL` (required): the gateway, and the model that routes
+  and writes profiles unless the admin picks another.
+- `AI_FAST_MODEL`: the model for names, descriptions, schema lookups and policy text,
+  where upstream uses Haiku and some answers must arrive within 8 seconds.
+- `AI_MODELS`: comma-separated models the dashboard offers. Empty offers every chat
+  model the gateway lists, including any it can't currently reach.
+- `AI_ROUTER_TIMEOUT_MS`: upstream gives the Apple request router 5 seconds, a budget
+  sized for Anthropic's prompt cache. Gateway models often take longer, and a router
+  that times out sends DDM-only requests (OS update deadlines, for one) down the
+  .mobileconfig path, which declines them. 20000 suits most gateways.
+- `AI_GATEWAY_METADATA_KEY`: the field in which the gateway's `/v1/models` entries nest
+  `mode` and `provider`, if they do. Embedding and other non-chat models are left out.
+- `AI_GATEWAY_API_KEY`, `AI_CALL_TIMEOUT_MS` (per model call) and `PORT`.
+
+With a generator set, the Add profile view has a Model dropdown fed by
+`GET /api/v1/fleet/autofill/models` and waits as long as Fleet does. Without one, the AI
+endpoints answer 400 naming `ai.generator_url`, which the AI view shows when Generate
+is clicked. `server_settings.ai_features_disabled: true` still turns everything off.
+`build-release.py` writes the generator's Docker build context to
+`<output>/ai-generator`; build it as its own image.
 
 ## Verification and updates
 

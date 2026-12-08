@@ -2,8 +2,8 @@
 
 ## Scope
 
-Baseline: Fleet `fleet-v4.96.0`, commit
-`74050d0ebf40a13febb3b1a1d9273072a9a9a9a0`. This is an opt-in local
+Baseline: Fleet `fleet-v5.0.0`, commit
+`640c9bed79478a129ee232d927d1bc0bd6624abc`. This is an opt-in local
 research entitlement, selective product-analytics removal, and independently
 configurable platform integration patch. It is not a signed Fleet subscription
 or a replacement for Apple/Google approval and credentials.
@@ -40,6 +40,14 @@ MYSQL_TEST=1 REDIS_TEST=1 go test ./ee/server/licensing ./server/contexts/licens
   ./server/platform/endpointer ./server/authz ./server/service/middleware/auth ./pkg/spec \
   ./pkg/fleetdbase
 go test ./ee/server/service -run 'TestPSSO' -count=1
+go test ./server/service -count=1 \
+  -run 'Test(SelfHostedAIGenerator|AutofillModels|AIRequestsNeverGoToFleetDM|ResearchNeverSendsCSRToFleetDM|AutofillConfigProfile|AutofillLimit)'
+# One suite per run: go test splits -run on "/", so an alternation across suites matches none.
+for suite in 'TestIntegrations$/TestAutofillPolicies$' 'TestIntegrationsEnterprise$/TestAutofillPoliciesAuthTeamUser$' \
+  'TestIntegrationsMDM$/TestAutofillConfigProfiles$'; do
+  MYSQL_TEST=1 REDIS_TEST=1 go test ./server/service -count=1 -run "$suite"
+done
+(cd tools/mod-project/ai-generator && npm ci && node --test)
 go test ./cmd/fleet -run 'TestAndroid(CronsUseConfiguredProvider|ProviderSwitchPreservesEnterprise)' -count=1
 
 go test -race ./ee/server/licensing ./server/contexts/license ./server/fleet \
@@ -50,7 +58,7 @@ MYSQL_TEST=1 REDIS_TEST=1 go test ./cmd/fleet ./server/service ./server/datastor
   -count=1 -v
 
 yarn test --runInBand --watch=false \
-  --testPathPattern='Statistics|permissions|utilities/license|MainContent|DeviceUserPage|AccountSidePanel|context/app|AuthenticatedRoutes|LoginPage|Avatar|utilities/helpers|components/App'
+  --testPathPattern='Statistics|permissions|utilities/license|MainContent|DeviceUserPage|AccountSidePanel|context/app|AuthenticatedRoutes|LoginPage|Avatar|utilities/helpers|components/App|ProfileFormPage|PolicyForm'
 yarn tsc --noEmit
 bash tools/mod-project/build.sh
 python3 tools/mod-project/test_smoke_env.py -v
@@ -85,6 +93,77 @@ tests: some upstream tests require a six-node cluster. Run those separately with
 the upstream `docker-compose-redis-cluster.yml` environment. Do not equate a
 skipped integration test with a pass. On macOS, upstream supports
 `REDIS_TEST_SKIP_CLUSTER=1` for suites that intentionally omit cluster tests.
+
+## Recorded evidence: fleet-v5.0.0 replay (2026-12-09)
+
+Branch `v5.0.0` = `fleet-v5.0.0` plus the thirteen fork commits from `cherry`
+(`fleet-v4.96.0..refs/heads/v4.96.0`), replayed in order, then four adaptation
+commits, five fork changes for Fleet 5 and this docs commit.
+
+- Replay: only the research/routing commit conflicted, in 13 files. Kept both sides
+  in `cmd/fleet/cron.go`, `server/config/config.go` and the Android
+  `ReconcileProfiles` signature (upstream's reconcile options plus our MDM config).
+  Took upstream's deletions in `server/service/mdm.go` (the email CSR flow is gone)
+  and `appconfig.go` (legacy logo normalization) and kept our analytics override.
+  `statistics.go` stays stubbed, `amountLabelsDB` goes with it, and upstream's new
+  statistics tests stay deleted as before. In the six frontend files, upstream's
+  rewrites stay and the fork's changes are reapplied: no gravatar requests
+  (`getAvatarUrl`), the analytics-off config mock and statistics page, and the
+  research tier on the device user page. The other twelve commits applied cleanly.
+- Adaptations: tests for 5.0.0's removed logo fields, email CSR helper and
+  `LoadConfig` error, the new Android one-time secret flag, the frontend renames,
+  the reports API in the smoke report setup, and a research role test that uses
+  `observer_plus` now that Free may assign the API-only GitOps role.
+- AI: 5.0.0 makes the AI profile builder the default Add-profile view, and its first
+  use registers the server with fleetdm.com. The fork's build-time hide stopped
+  working, so it is removed. The server now sends AI requests only to
+  `ai.generator_url` and refuses them (400) when that is unset. The README's
+  "Self-hosted AI generator" section has the design. AI agent session collection
+  (`host_ai_sessions`, Orbit 1.64.0) passes the Premium gate in research and is on
+  by default (`server_settings.ai_sessions_disabled`).
+- Apple: research mode signed APNs CSRs locally only when the vendor settings were
+  set and otherwise still used fleetdm.com. It now refuses instead. The image picks up
+  upstream's zlib fix made after the release cut.
+- New 5.0.0 gates reviewed: the unified policies endpoint, policy automations, host
+  AI sessions, host name templates and MCP all use `IsPremium`, so research passes
+  and Free keeps upstream's answer. Smoke tests cover policies and AI sessions in
+  both tiers and the AI refusal in both.
+- Storage: `server/datastore/s3` only reports misconfiguration errors (credentials,
+  bucket, endpoint) more clearly in 5.0.0. The `s3.*` settings and the store choice
+  in `serve.go` are unchanged, so S3 installer, icon, org logo and bootstrap package
+  stores behave as in 4.96.0.
+- Migrations: forward-only, as before. A rehearsal on a copy of a 4.96.0 production
+  database (3 hosts, 42 policies) applied all of them with `fleet prepare db` (last
+  `20261119181608`). `KeepOnePolicyAutomation` turned off the failing-policy webhook
+  on the three script-backed policies that had both and kept it on the other 36. The
+  Unassigned webhook kept its destination, `macos_settings` became `apple_settings`
+  with disk encryption and key escrow intact, and escrowed keys and scripts were
+  unchanged. Roll back with the pre-upgrade dump and the old image together.
+- Results: Go unit, Apple, Android, license, AI generator routing and CSR tests,
+  `-race` licensing and authz suites, MySQL regressions (359 subtests, 0 skipped),
+  the core, enterprise and MDM autofill integration suites, Platform SSO,
+  fleetd-base, mail and agent presentation tests all pass. Frontend: 32 suites, 508
+  tests; `tsc` clean. AI generator service: 7 node tests. Research HTTP + browser
+  smoke (26 checks, seven routes, no external browser requests) and free smoke (15
+  checks) pass. `test_smoke_env.py` 5/5 and `test_build_release.py` 9/9 pass.
+  `TestGetAssetMetadata` (`server/mdm/apple/gdmf/integrationtest`) timed out because
+  the test machine's outbound firewall blocked the new test binary; it reaches
+  Apple's public gdmf endpoint only and has no fork code. Redis cluster tests were
+  skipped as documented.
+
+Known follow-ups, recorded rather than changed:
+
+- Apple: the Platform SSO registration-token check from 4.96.0 is unchanged.
+- Android (the deployment is Mac-only): `send_android_fleet_agent_config`, new in
+  5.0.0, uses the routed client without re-verifying the enterprise and mints a
+  one-time secret on each retry. The Pub/Sub checks read a `devices.get` 404 as the
+  device being gone; the README's proxy contract covers this.
+- `tools/hangar` (developer tool, not shipped) compares `tier == "premium"` and
+  treats research as Free. Stock 5.0.0 `fleetctl` adds client-side Premium checks;
+  use the fork's build.
+- Orbit: `orbit/CHANGELOG.md` on this branch tops at 1.62.1, as in 4.96.0, while
+  `orbit-v1.64.0` adds the AI session tables. Build agents from a branch cut from
+  `orbit-v1.64.0`, not from this one.
 
 ## Recorded evidence: fleet-v4.96.0 replay (2026-11-24)
 
