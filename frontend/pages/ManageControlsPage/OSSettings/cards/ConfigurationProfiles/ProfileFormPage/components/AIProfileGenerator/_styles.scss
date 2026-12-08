@@ -14,7 +14,8 @@
   }
 
   // Sized to its options, per the design, not the page width.
-  &__platform {
+  &__platform,
+  &__model {
     width: 240px;
   }
 

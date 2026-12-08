@@ -44,6 +44,11 @@ export interface IGenerationRequest {
   platform: AutofillConfigProfilePlatform;
   /** Left out for Unassigned and on Fleet Free. */
   fleetId?: number;
+  /** A model the self-hosted AI generator offers. Left out for its default. */
+  model?: string;
+  /** Replaces GENERATION_TIMEOUT_MS for a self-hosted generator, which
+   * Fleet gives longer. */
+  timeoutMs?: number;
 }
 
 interface IGenerationState {
@@ -121,7 +126,13 @@ const useProfileGeneration = ({ onTimeout }: IUseProfileGenerationOptions) => {
   useEffect(() => abortRun, [abortRun]);
 
   const generate = useCallback(
-    ({ instructions, platform, fleetId }: IGenerationRequest) => {
+    ({
+      instructions,
+      platform,
+      fleetId,
+      model,
+      timeoutMs,
+    }: IGenerationRequest) => {
       abortRun();
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -148,7 +159,7 @@ const useProfileGeneration = ({ onTimeout }: IUseProfileGenerationOptions) => {
         setState({ ...INITIAL_STATE, runId });
         onTimeoutRef.current();
       };
-      const capTimer = setTimeout(timeOut, GENERATION_TIMEOUT_MS);
+      const capTimer = setTimeout(timeOut, timeoutMs ?? GENERATION_TIMEOUT_MS);
       timersRef.current.push(capTimer);
 
       // A failed profile discards any name and description shown.
@@ -174,7 +185,13 @@ const useProfileGeneration = ({ onTimeout }: IUseProfileGenerationOptions) => {
         );
 
       autofillAPI
-        .getConfigProfileContent({ instructions, platform, fleetId, signal })
+        .getConfigProfileContent({
+          instructions,
+          platform,
+          fleetId,
+          model,
+          signal,
+        })
         .then((profile) => {
           // The name request keeps running, so a late name can still fill
           // the summary.

@@ -216,6 +216,26 @@ describe("useProfileGeneration", () => {
     expect(result.current.status).toBe("idle");
   });
 
+  it("sends the picked model on the content request only, and waits as long as asked", () => {
+    const onTimeout = jest.fn();
+    const { result } = renderHook(() => useProfileGeneration({ onTimeout }));
+    act(() =>
+      result.current.generate({
+        ...REQUEST,
+        model: "glm-5.3",
+        timeoutMs: GENERATION_TIMEOUT_MS * 3,
+      })
+    );
+    expect(contentSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "glm-5.3" })
+    );
+    expect(nameSpy.mock.calls[0][0]).not.toHaveProperty("model");
+    act(() => jest.advanceTimersByTime(GENERATION_TIMEOUT_MS * 3 - 1));
+    expect(onTimeout).not.toHaveBeenCalled();
+    act(() => jest.advanceTimersByTime(1));
+    expect(onTimeout).toHaveBeenCalledTimes(1);
+  });
+
   it("doesn't time out once the profile has arrived", async () => {
     const onTimeout = jest.fn();
     start(onTimeout);

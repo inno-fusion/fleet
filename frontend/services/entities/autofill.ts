@@ -37,6 +37,23 @@ export interface IAutofillConfigProfileContentParams
   extends IAutofillConfigProfileParams {
   /** Left out for Unassigned and on Fleet Free. */
   fleetId?: number;
+  /** A model the self-hosted AI generator offers. Left out for its default. */
+  model?: string;
+}
+
+export interface IAutofillModel {
+  id: string;
+  provider: string;
+}
+
+/** The models the server's self-hosted AI generator offers. Without a
+ * generator, self_hosted is false and the list is empty. */
+export interface IAutofillModelsResponse {
+  self_hosted: boolean;
+  models: IAutofillModel[];
+  default_model: string;
+  /** How long Fleet waits for the generator. */
+  timeout_seconds: number;
 }
 
 export default {
@@ -62,6 +79,7 @@ export default {
     instructions,
     platform,
     fleetId,
+    model,
     signal,
   }: IAutofillConfigProfileContentParams): Promise<IAutofillConfigProfileContentResponse> =>
     sendRequestWithProgress({
@@ -71,7 +89,11 @@ export default {
         natural_language_instructions: instructions,
         platform,
         fleet_id: fleetId,
+        model,
       },
       signal,
     }),
+
+  getModels: (): Promise<IAutofillModelsResponse> =>
+    sendRequest("GET", endpoints.AUTOFILL_MODELS),
 };
