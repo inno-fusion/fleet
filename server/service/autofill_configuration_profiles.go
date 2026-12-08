@@ -83,7 +83,7 @@ func (svc *Service) AutofillConfigProfileNameDescription(ctx context.Context, in
 		return "", "", err
 	}
 
-	callCtx, cancel := context.WithTimeout(ctx, autofillConfigProfileTimeout)
+	callCtx, cancel := context.WithTimeout(ctx, svc.autofillTimeout())
 	defer cancel()
 	credential, err := svc.profileGeneratorCredential(callCtx, fleet.AutofillConfigProfileNameDescriptionErrorMessage)
 	if err != nil {
@@ -119,6 +119,8 @@ type autofillConfigProfileContentRequest struct {
 	NaturalLanguageInstructions string `json:"natural_language_instructions"`
 	Platform                    string `json:"platform"`
 	FleetID                     uint   `json:"fleet_id" premium:"true"`
+	// Model picks the self-hosted generator's model (ai.generator_url). Empty uses its default.
+	Model string `json:"model,omitempty"`
 }
 
 type autofillConfigProfileContentResponse struct {
@@ -130,7 +132,7 @@ func (r autofillConfigProfileContentResponse) Error() error { return r.Err }
 
 func autofillConfigProfileContentEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*autofillConfigProfileContentRequest)
-	profile, err := svc.AutofillConfigProfileContent(ctx, req.NaturalLanguageInstructions, req.Platform, req.FleetID)
+	profile, err := svc.AutofillConfigProfileContent(withAIModel(ctx, req.Model), req.NaturalLanguageInstructions, req.Platform, req.FleetID)
 	if err != nil {
 		return autofillConfigProfileContentResponse{Err: err}, nil
 	}
@@ -146,6 +148,9 @@ func (svc *Service) AutofillConfigProfileContent(ctx context.Context, instructio
 	if err != nil {
 		return nil, err
 	}
+	if err := validateAIModel(ctx); err != nil {
+		return nil, err
+	}
 
 	if teamID > 0 {
 		// the request decoder checks the license if "fleet_id" is set
@@ -155,7 +160,7 @@ func (svc *Service) AutofillConfigProfileContent(ctx context.Context, instructio
 	}
 
 	// Only the calls to fleetdm.com share the budget, not the checks that run on the profile afterward.
-	callCtx, cancel := context.WithTimeout(ctx, autofillConfigProfileTimeout)
+	callCtx, cancel := context.WithTimeout(ctx, svc.autofillTimeout())
 	defer cancel()
 	credential, err := svc.profileGeneratorCredential(callCtx, fleet.AutofillConfigProfileContentErrorMessage)
 	if err != nil {
@@ -294,6 +299,9 @@ func (svc *Service) validateAutofillConfigProfileRequest(ctx context.Context, in
 	if appConfig.ServerSettings.AIFeaturesDisabled {
 		return "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "AI features are disabled (server_settings.ai_features_disabled)"})
 	}
+	if svc.aiGeneratorURL() == "" && sendsToFleetDM(autofillConfigProfileBaseURL()) {
+		return "", errAIGeneratorNotConfigured(ctx)
+	}
 
 	var mdmEnabled bool
 	var mdmOffMessage string
@@ -345,6 +353,9 @@ func postToConfigProfileGenerator(ctx context.Context, path, instructions, platf
 	if credential.licenseKey != "" {
 		reqBody["fleetLicenseKey"] = credential.licenseKey
 	}
+	if credential.generatorURL != "" {
+		return postJSONToSelfHostedGenerator(ctx, credential.generatorURL+path, reqBody, credential.model)
+	}
 	return postJSONToConfigProfileGenerator(ctx, path, reqBody, credential.secret)
 }
 
@@ -383,6 +394,9 @@ func postJSONToConfigProfileGenerator(ctx context.Context, path string, reqBody 
 type profileGeneratorCredential struct {
 	licenseKey string
 	secret     string
+	// A self-hosted generator (ai.generator_url) takes neither of the above.
+	generatorURL string
+	model        string
 }
 
 // Concurrent first requests in one process share a registration: the UI asks for a name and a profile at once.
@@ -391,6 +405,10 @@ var profileGeneratorRegistrations singleflight.Group
 // profileGeneratorCredential returns the license key for an unexpired Premium license, and otherwise the stored
 // registration secret, registering first if there is none.
 func (svc *Service) profileGeneratorCredential(ctx context.Context, errMessage string) (profileGeneratorCredential, error) {
+	if generatorURL := svc.aiGeneratorURL(); generatorURL != "" {
+		return profileGeneratorCredential{generatorURL: generatorURL, model: aiModelFromContext(ctx)}, nil
+	}
+
 	// fleetdm.com treats an expired license as Fleet Free, but IsPremium is still true for one.
 	if lic, ok := license.FromContext(ctx); ok {
 		if licInfo, ok := lic.(*fleet.LicenseInfo); ok && licInfo.IsPremium() && !licInfo.IsExpired() && svc.config.License.Key != "" {

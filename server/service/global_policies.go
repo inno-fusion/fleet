@@ -567,8 +567,15 @@ func (svc *Service) AutofillPolicySql(ctx context.Context, sql string) (descript
 		return "", "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "'sql' cannot be empty"})
 	}
 
+	interpretationURL, interpretationTimeout := getHumanInterpretationFromOsquerySqlUrl, getHumanInterpretationFromOsquerySqlTimeout
+	if generatorURL := svc.aiGeneratorURL(); generatorURL != "" {
+		interpretationURL, interpretationTimeout = generatorURL+aiGeneratorPolicyPath, svc.autofillTimeout()
+	}
+	if sendsToFleetDM(interpretationURL) {
+		return "", "", errAIGeneratorNotConfigured(ctx)
+	}
 	// Using a timeout smaller than the Fleet server's WriteTimeout
-	client := fleethttp.NewClient(fleethttp.WithTimeout(getHumanInterpretationFromOsquerySqlTimeout))
+	client := fleethttp.NewClient(fleethttp.WithTimeout(interpretationTimeout))
 	reqBodyValues := map[string]string{"sql": sql}
 	reqBody, err := json.Marshal(reqBodyValues)
 	if err != nil {
@@ -579,7 +586,7 @@ func (svc *Service) AutofillPolicySql(ctx context.Context, sql string) (descript
 		)
 	}
 	resp, err := client.Post(
-		getHumanInterpretationFromOsquerySqlUrl, "application/json", bytes.NewBuffer(reqBody),
+		interpretationURL, "application/json", bytes.NewBuffer(reqBody),
 	)
 	if err != nil {
 		return "", "", ctxerr.Wrap(
@@ -595,7 +602,7 @@ func (svc *Service) AutofillPolicySql(ctx context.Context, sql string) (descript
 			ctx, AutofillError{
 				Message: "error from human interpretation of osquery sql",
 				InternalErr: fmt.Errorf(
-					"%s returned %d status code", getHumanInterpretationFromOsquerySqlUrl, resp.StatusCode,
+					"%s returned %d status code", interpretationURL, resp.StatusCode,
 				),
 			},
 		)
