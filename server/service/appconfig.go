@@ -296,8 +296,8 @@ func (svc *Service) AppConfigObfuscated(ctx context.Context) (*fleet.AppConfig, 
 		return nil, err
 	}
 
-	// Report the effective setting without mutating a shared cached config.
-	ac = ac.Copy()
+	// Product analytics is always off in this fork, whatever an older config stored. The cached datastore hands out
+	// copies, like the mutations below assume, and Copy would turn empty optjson lists from null into [].
 	ac.ServerSettings.EnableAnalytics = false
 
 	// Rewrite Fleet-hosted relative logo URLs to absolute ones using the
@@ -1279,7 +1279,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		if err != nil {
 			return nil, err
 		}
-		obfuscatedAppConfig = obfuscatedAppConfig.Copy()
 		obfuscatedAppConfig.ServerSettings.EnableAnalytics = false
 		obfuscatedAppConfig.Obfuscate()
 		return obfuscatedAppConfig, nil
