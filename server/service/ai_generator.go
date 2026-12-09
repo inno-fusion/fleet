@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -86,6 +87,18 @@ func validateAIModel(ctx context.Context) error {
 	return nil
 }
 
+// aiGeneratorClient is the HTTP client for ai.generator_url. fleethttp's dialer refuses private and loopback addresses
+// to stop requests to URLs that Fleet users set, but ai.generator_url is server configuration, like the S3 or MySQL
+// address, and the generator usually runs on a private container network. A zero timeout leaves the deadline to the
+// caller's context.
+func aiGeneratorClient(timeout time.Duration) *http.Client {
+	cli := fleethttp.NewClient(fleethttp.WithTimeout(timeout), fleethttp.WithoutOTEL())
+	if tr, ok := cli.Transport.(*http.Transport); ok {
+		tr.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	}
+	return cli
+}
+
 // postJSONToSelfHostedGenerator has no timeout of its own: the caller's context carries ai.generator_timeout.
 func postJSONToSelfHostedGenerator(ctx context.Context, url string, reqBody map[string]any, model string) (int, []byte, error) {
 	encodedBody, err := json.Marshal(reqBody)
@@ -100,7 +113,7 @@ func postJSONToSelfHostedGenerator(ctx context.Context, url string, reqBody map[
 	if model != "" {
 		req.Header.Set(aiGeneratorModelHeader, model)
 	}
-	resp, err := fleethttp.NewClient().Do(req)
+	resp, err := aiGeneratorClient(0).Do(req)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -146,7 +159,7 @@ func (svc *Service) AutofillModels(ctx context.Context) (*fleet.AutofillModels, 
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "build AI generator models request")
 	}
-	resp, err := fleethttp.NewClient().Do(req)
+	resp, err := aiGeneratorClient(0).Do(req)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, AutofillError{Message: "Couldn't reach the AI generator", InternalErr: err})
 	}

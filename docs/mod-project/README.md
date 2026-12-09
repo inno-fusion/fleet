@@ -255,6 +255,13 @@ key and never registers. It answers only those three paths plus `/models` and
   `mode` and `provider`, if they do. Embedding and other non-chat models are left out.
 - `AI_GATEWAY_API_KEY`, `AI_CALL_TIMEOUT_MS` (per model call) and `PORT`.
 
+Fleet 5 refuses outbound requests to private and loopback addresses unless
+`server.allow_private_network_integrations` is set, and its HTTP client gives up after
+60 seconds. Neither applies to the generator: `ai.generator_url` is server
+configuration, like the S3 or MySQL address, so Fleet calls it on any network and
+`generator_timeout` alone bounds the wait. Webhooks and other URLs that Fleet users set
+stay filtered.
+
 With a generator set, the Add profile view has a Model dropdown fed by
 `GET /api/v1/fleet/autofill/models` and waits as long as Fleet does. Without one, the AI
 endpoints answer 400 naming `ai.generator_url`, which the AI view shows when Generate
