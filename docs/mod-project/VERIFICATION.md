@@ -40,6 +40,8 @@ MYSQL_TEST=1 REDIS_TEST=1 go test ./ee/server/licensing ./server/contexts/licens
   ./server/platform/endpointer ./server/authz ./server/service/middleware/auth ./pkg/spec \
   ./pkg/fleetdbase
 go test ./ee/server/service -run 'TestPSSO' -count=1
+# Everything in server/service except the long TestIntegrations* suites (CI's "service" bundle).
+MYSQL_TEST=1 REDIS_TEST=1 go test ./server/service -count=1 -skip '^TestIntegrations'
 go test ./server/service -count=1 \
   -run 'Test(SelfHostedAIGenerator|AutofillModels|AIRequestsNeverGoToFleetDM|ResearchNeverSendsCSRToFleetDM|AutofillConfigProfile|AutofillLimit)'
 # One suite per run: go test splits -run on "/", so an alternation across suites matches none.
@@ -99,8 +101,8 @@ skipped integration test with a pass. On macOS, upstream supports
 Branch `v5.0.0` = `fleet-v5.0.0` plus the thirteen fork commits from `cherry`
 (`fleet-v4.96.0..refs/heads/v4.96.0`), replayed in order, then four adaptation
 commits, five fork changes for Fleet 5 and two docs commits (the `v5.0.0-mod` tag
-stops at the first). A fix after the tag gives the AI generator its own HTTP client;
-build and deploy from the branch tip.
+stops at the first). Two fixes after the tag give the AI generator its own HTTP client
+and drop a redundant app config copy; build and deploy from the branch tip.
 
 - Replay: only the research/routing commit conflicted, in 13 files. Kept both sides
   in `cmd/fleet/cron.go`, `server/config/config.go` and the Android
@@ -130,6 +132,13 @@ build and deploy from the branch tip.
   transport with an unfiltered dialer and no client timeout, for the generator only.
   `TestSelfHostedAIGeneratorBypassesNetworkBlocking` runs with blocking on and fails
   without the fix.
+- App config (fixed after the tag): `TestMDMConfig` had failed on every fork version
+  since 4.94.1-mod, outside the selected tests this block used to run. The research
+  commit copied the app config before forcing analytics off, and `AppConfig.Copy`
+  turns empty optjson lists from null into `[]`. The cached datastore already returns
+  copies, which upstream's own in-place changes rely on, so the extra copies went.
+  Production was unaffected: its reads already came through that cache. The block
+  above now runs the whole `server/service` package.
 - Apple: research mode signed APNs CSRs locally only when the vendor settings were
   set and otherwise still used fleetdm.com. It now refuses instead. The image picks up
   upstream's zlib fix made after the release cut.
