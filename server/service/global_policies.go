@@ -576,6 +576,9 @@ func (svc *Service) AutofillPolicySql(ctx context.Context, sql string) (descript
 	}
 	// Using a timeout smaller than the Fleet server's WriteTimeout
 	client := fleethttp.NewClient(fleethttp.WithTimeout(interpretationTimeout))
+	if svc.aiGeneratorURL() != "" {
+		client = aiGeneratorClient(interpretationTimeout)
+	}
 	reqBodyValues := map[string]string{"sql": sql}
 	reqBody, err := json.Marshal(reqBodyValues)
 	if err != nil {

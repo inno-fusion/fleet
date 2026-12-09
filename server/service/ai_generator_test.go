@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -183,6 +184,34 @@ func TestAutofillModels(t *testing.T) {
 		assert.Empty(t, models.Models)
 		assert.Len(t, gen.recorded(), before)
 	})
+}
+
+// Production runs with private-network blocking on, and the generator sits on a private container network (here,
+// loopback). Not parallel: the blocking mode is process-wide.
+func TestSelfHostedAIGeneratorBypassesNetworkBlocking(t *testing.T) {
+	gen := newFakeSelfHostedGenerator(t)
+	gen.respond(aiGeneratorModelsPath, http.StatusOK, `{"models": [{"id": "gpt-6.1-sol", "provider": "chatgpt"}], "default_model": "gpt-6.1-sol"}`)
+	gen.respond(autofillConfigProfileNameDescriptionPath, http.StatusOK, `{"name": "n", "description": "d"}`)
+	gen.respond(aiGeneratorPolicyPath, http.StatusOK, `{"risks": "r", "whatWillProbablyHappenDuringMaintenance": "w"}`)
+	svc, ctx, _ := newSelfHostedAutofillTestService(t, gen.srv.URL, 0)
+
+	fleethttp.SetNetworkBlockingMode(fleethttp.BlockingFull)
+	t.Cleanup(func() { fleethttp.SetNetworkBlockingMode(fleethttp.BlockingDisabled) })
+
+	_, err := fleethttp.NewClient().Get(gen.srv.URL + aiGeneratorModelsPath)
+	require.ErrorIs(t, err, fleethttp.ErrPrivateNetworkBlocked)
+
+	models, err := svc.AutofillModels(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "gpt-6.1-sol", models.DefaultModel)
+	_, _, err = svc.AutofillConfigProfileNameDescription(ctx, "Turn off AirDrop", "apple")
+	require.NoError(t, err)
+	_, _, err = svc.AutofillPolicySql(ctx, "SELECT 1;")
+	require.NoError(t, err)
+	assert.Len(t, gen.recorded(), 3)
+
+	// fleethttp's 60s default would cut off generations that ai.generator_timeout allows.
+	assert.Zero(t, aiGeneratorClient(0).Timeout)
 }
 
 func TestAIRequestsNeverGoToFleetDM(t *testing.T) {

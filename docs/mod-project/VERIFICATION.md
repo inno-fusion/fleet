@@ -98,7 +98,9 @@ skipped integration test with a pass. On macOS, upstream supports
 
 Branch `v5.0.0` = `fleet-v5.0.0` plus the thirteen fork commits from `cherry`
 (`fleet-v4.96.0..refs/heads/v4.96.0`), replayed in order, then four adaptation
-commits, five fork changes for Fleet 5 and this docs commit.
+commits, five fork changes for Fleet 5 and two docs commits (the `v5.0.0-mod` tag
+stops at the first). A fix after the tag gives the AI generator its own HTTP client;
+build and deploy from the branch tip.
 
 - Replay: only the research/routing commit conflicted, in 13 files. Kept both sides
   in `cmd/fleet/cron.go`, `server/config/config.go` and the Android
@@ -121,6 +123,13 @@ commits, five fork changes for Fleet 5 and this docs commit.
   "Self-hosted AI generator" section has the design. AI agent session collection
   (`host_ai_sessions`, Orbit 1.64.0) passes the Premium gate in research and is on
   by default (`server_settings.ai_sessions_disabled`).
+- AI network (fixed after the tag): 5.0.0's `fleethttp` refuses private and loopback
+  destinations in production and its default client stops after 60 seconds, so Fleet
+  could not reach a generator on a container network and would have cut off
+  generations that `generator_timeout` allows. `aiGeneratorClient` keeps fleethttp's
+  transport with an unfiltered dialer and no client timeout, for the generator only.
+  `TestSelfHostedAIGeneratorBypassesNetworkBlocking` runs with blocking on and fails
+  without the fix.
 - Apple: research mode signed APNs CSRs locally only when the vendor settings were
   set and otherwise still used fleetdm.com. It now refuses instead. The image picks up
   upstream's zlib fix made after the release cut.
