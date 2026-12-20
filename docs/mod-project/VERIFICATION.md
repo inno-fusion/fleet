@@ -2,8 +2,8 @@
 
 ## Scope
 
-Baseline: Fleet `fleet-v5.0.0`, commit
-`640c9bed79478a129ee232d927d1bc0bd6624abc`. This is an opt-in local
+Baseline: Fleet `fleet-v5.0.1`, commit
+`defd63780853faebf39369e2238bdc41e62a0641`. This is an opt-in local
 research entitlement, selective product-analytics removal, and independently
 configurable platform integration patch. It is not a signed Fleet subscription
 or a replacement for Apple/Google approval and credentials.
@@ -39,11 +39,17 @@ MYSQL_TEST=1 REDIS_TEST=1 go test ./ee/server/licensing ./server/contexts/licens
   ./server/config ./server/mdm/apple/... ./server/mdm/android/service/... \
   ./server/platform/endpointer ./server/authz ./server/service/middleware/auth ./pkg/spec \
   ./pkg/fleetdbase
-go test ./ee/server/service -run 'TestPSSO' -count=1
+go test ./ee/server/service -run 'TestPSSO|TestGetHostRecoveryLockPassword' -count=1
+# SCEP issues and renews every Mac's MDM identity; 5.0.1 rewrote its envelope decryption.
+go test ./server/mdm/scep/... -count=1
+for suite in 'TestIntegrationsMDM$/TestAppleMDMDeviceEnrollment$' 'TestIntegrationsMDM$/TestEnrollOrbitAfterDEPSync$' \
+  'TestIntegrationsMDM$/TestAppleEnrollmentProfilesCarryBoundSCEPChallenges$'; do
+  MYSQL_TEST=1 REDIS_TEST=1 go test ./server/service -count=1 -run "$suite"
+done
 # Everything in server/service except the long TestIntegrations* suites (CI's "service" bundle).
 MYSQL_TEST=1 REDIS_TEST=1 go test ./server/service -count=1 -skip '^TestIntegrations'
 go test ./server/service -count=1 \
-  -run 'Test(SelfHostedAIGenerator|AutofillModels|AIRequestsNeverGoToFleetDM|ResearchNeverSendsCSRToFleetDM|AutofillConfigProfile|AutofillLimit)'
+  -run 'Test(SelfHostedAIGenerator|AutofillModels|AIRequestsNeverGoToFleetDM|AIGeneratorDoesNotFollowRedirects|ResearchNeverSendsCSRToFleetDM|AutofillConfigProfile|AutofillLimit)'
 # One suite per run: go test splits -run on "/", so an alternation across suites matches none.
 for suite in 'TestIntegrations$/TestAutofillPolicies$' 'TestIntegrationsEnterprise$/TestAutofillPoliciesAuthTeamUser$' \
   'TestIntegrationsMDM$/TestAutofillConfigProfiles$'; do
@@ -95,6 +101,52 @@ tests: some upstream tests require a six-node cluster. Run those separately with
 the upstream `docker-compose-redis-cluster.yml` environment. Do not equate a
 skipped integration test with a pass. On macOS, upstream supports
 `REDIS_TEST_SKIP_CLUSTER=1` for suites that intentionally omit cluster tests.
+
+## Recorded evidence: fleet-v5.0.1 replay (2026-12-20)
+
+Branch `v5.0.1` = `fleet-v5.0.1` (`defd637808`) plus the 27 fork commits of
+`fleet-v5.0.0..refs/heads/v5.0.0`, replayed in order without a conflict
+(`git range-diff` shows all 27 patches identical), then three fork changes and this
+docs commit. `cherry` still pointed at the 4.96.0 branch, so the replay took the
+deployed `v5.0.0` branch instead; the replay instructions now name it.
+
+- Upstream: 10 commits, no migrations, no changes under `frontend/`, `orbit/`,
+  `package.json`, `go.mod` or the Docker files. Most of the diff is Google conditional
+  access's new connect flow, SCEP envelope decryption, Recovery Lock and ACME.
+- Gates: reading a host's Recovery Lock password moved to the EE service (core answers
+  402). Research gets the EE service, so it passes; Free keeps upstream's answer. No
+  other tier, expiry, quota or license-key code changed. Smoke tests cover the gate in
+  both tiers.
+- SCEP: 5.0.1 replaces `DecryptPKIEnvelope` with `server/mdm/scep/envelope` in all
+  four SCEP services, including the Apple MDM enrollment SCEP that issues and renews
+  every Mac's MDM identity. `go test ./server/mdm/scep/...` and the three Apple
+  enrollment integration suites, whose test client does a real SCEP exchange, pass.
+  After a deploy, `docker logs fleet-app` must show no `decrypt PKI envelope` errors.
+- Google conditional access: connecting now hands fleetdm.com a short-lived signed
+  token request (README). Still unconnected here.
+- Recovery Lock: in research the EE read returns the last stored password even while
+  a new one is pending after re-enrollment, logs `read_host_recovery_lock_password`
+  each time, and 5.0.1 logs `set_host_recovery_lock_password` when it sets one.
+- AI (change 7): no new AI call in 5.0.1. Fixed: `ai.generator_url` on fleetdm.com now
+  counts as unset, the generator client doesn't follow redirects, and
+  `GET autofill/models` honours `ai_features_disabled`. `fleet-ai` is based on Node
+  22.24.0 (security release of 2026-12-07); its build context is otherwise unchanged.
+- Tests: the whole Reproduce block passes, including 20 unit packages, the
+  `server/service` bundle, 15 AI unit tests, the three AI integration suites (38
+  subtests), 18 Android routing subtests, 359 MySQL intent subtests, 508 frontend
+  tests, `tsc`, `build.sh`, 28 research and 15 free smoke checks, mail, presentation,
+  orbit race and release-tooling tests. `TestGetAssetMetadata` (live gdmf.apple.com)
+  timed out once on the build Mac and passed on rerun.
+- Orbit: 5.0.1's `orbit/` tree is unchanged from 5.0.0. Upstream released Orbit
+  1.65.0 separately (`orbit-v1.65.0`, on Fleet's stable channel). Agents are built from
+  `agents-v1.65.0`: that tag, the fork's orbit presentation commit, and a test fix for
+  the deprecated logo fields 1.65.0 removed. 1.65.0 renames fleetd's `sshd_config`
+  table to `fleetd_sshd_config`.
+- Follow-ups found and left open: an own Android proxy (`mdm.android_proxy_url`) on a
+  private network meets 5.0's private-network blocking like `fleet-ai` did; the PSSO
+  registration check still trusts any `com.fleetdm*` extension when
+  `apple_psso_app_ids` is set; the fork's CI runs fewer checks than this block (AI
+  routing, the CSR refusal, the generator's node tests).
 
 ## Recorded evidence: fleet-v5.0.0 replay (2026-12-09)
 
@@ -371,16 +423,16 @@ smoke and is not Fleet product analytics. The fork is not air-gapped.
 
 ## Reapply to upstream
 
-Replay the full ordered range of fork commits from `cherry` (the deployed version
-branch), not just the branch tip and not the historical `mod-project` branch, which
+Replay the full ordered range of fork commits from the deployed version branch
+`origin/v$OLD` (`cherry` once it has been moved there), not just the branch tip and not the historical `mod-project` branch, which
 holds only the original two commits.
 
 ```bash
 git fetch upstream --tags && git fetch origin
-OLD=4.96.0 NEW=<verified stable upstream version>
-git rev-list --count "fleet-v$OLD..origin/cherry"   # the fork commits to replay
+OLD=5.0.1 NEW=<verified stable upstream version>
+git rev-list --count "fleet-v$OLD..refs/remotes/origin/v$OLD"   # the fork commits to replay
 git switch -c "v$NEW" "refs/tags/fleet-v$NEW"
-git cherry-pick "fleet-v$OLD..origin/cherry"
+git cherry-pick "fleet-v$OLD..refs/remotes/origin/v$OLD"
 ```
 
 A clean cherry-pick is not proof of compatibility. Resolve conflicts by intent,

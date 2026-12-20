@@ -7,14 +7,14 @@ not a Fleet license or Google Android Management API approval.
 
 ## Baseline and activation
 
-- Release branch: `v5.0.0` (maintenance ref `cherry` once deployed). `mod-project`
+- Release branch: `v5.0.1` (maintenance ref `cherry` once deployed). `mod-project`
   keeps the original two-commit patch at `fleet-v4.94.1` for reference; do not
   replay from it.
-- Upstream release: `fleet-v5.0.0`.
-- Base commit: `640c9bed79478a129ee232d927d1bc0bd6624abc`.
-- Fork changes: every commit in `git log --reverse fleet-v5.0.0..refs/heads/v5.0.0`.
+- Upstream release: `fleet-v5.0.1`.
+- Base commit: `defd63780853faebf39369e2238bdc41e62a0641`.
+- Fork changes: every commit in `git log --reverse fleet-v5.0.1..refs/heads/v5.0.1`.
   Upstream also publishes a lightweight tag `vX.Y.Z` on the same commit as
-  `fleet-vX.Y.Z`, and git prefers tags over branches, so a bare `v5.0.0` in a range
+  `fleet-vX.Y.Z`, and git prefers tags over branches, so a bare `v5.0.1` in a range
   names upstream's commit and the range comes out empty. Write `refs/heads/vX.Y.Z`.
 - Run GitOps and every license-sensitive `fleetctl` command with the fork-built
   `fleetctl` of the same version. Fleet 5 refuses `fleetctl` 4 with HTTP 426.
@@ -205,6 +205,11 @@ shared secret and calls back `POST /api/v1/fleet/google_conditional_access/regis
 iOS and iPadOS users then sign in through a fleetdm.com page that sees their Google
 email and host UUID. `ai_features_disabled` does not affect it. Leave it unconnected
 unless that is acceptable; its two background jobs do nothing while it is unset.
+From 5.0.1, connecting also sends fleetdm.com a short-lived (120 s) token request
+signed by your Google service account. fleetdm.com redeems it with Google for a
+read-only token and lists the Workspace's devices once to prove the delegation, so
+connecting needs the `https://www.googleapis.com/auth/cloud-identity.devices.readonly`
+scope in the service account's domain-wide delegation.
 
 4.96.0 also verifies Microsoft Entra conditional access on Macs with a device token:
 when Entra is configured, fleetd fetches a token from `login.microsoftonline.com`
@@ -278,8 +283,10 @@ For future upstream updates:
 
 1. Fetch an explicit stable upstream release and record its immutable commit.
 2. Create the new version branch from the new release tag and replay every fork
-   commit above the previous release's upstream tag, taken from `cherry` (see the exact
-   range command in `VERIFICATION.md`). Resolve conflicts by intent, never force-push
+   commit above the previous release's upstream tag, taken from the deployed version
+   branch `origin/v<OLD>` (see the exact range command in `VERIFICATION.md`). `cherry`
+   is moved by hand after a healthy deploy and can lag; use it only when
+   `git rev-parse origin/cherry` equals `origin/v<OLD>`. Resolve conflicts by intent, never force-push
    `main`, and never cherry-pick only the branch tip.
 3. Review changes to `LicenseInfo`, license loading/context middleware, frontend
    tier comparisons, telemetry configuration/collection/sending, new capability

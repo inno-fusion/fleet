@@ -1,17 +1,17 @@
-# Fleet v5.0.0 mod release
+# Fleet v5.0.1 mod release
 
 ## Release layout
 
-- Upstream: `fleet-v5.0.0` at `640c9bed79478a129ee232d927d1bc0bd6624abc`.
-- Fork version branch: `v5.0.0`. Maintenance ref: `cherry`. Upstream also tags
+- Upstream: `fleet-v5.0.1` at `defd63780853faebf39369e2238bdc41e62a0641`.
+- Fork version branch: `v5.0.1`. Maintenance ref: `cherry`. Upstream also tags
   `vX.Y.Z`, so in git commands always write the branch as `refs/heads/vX.Y.Z`.
-- Fork source tag: `v5.0.0-mod`. Do not move upstream tags or earlier `-mod` tags.
-- Server image: `ghcr.io/inno-fusion/fleet:v5.0.0-<sha7>` (immutable, what deploys
-  use), plus `:v5.0.0` and `:latest`, for Linux ARM64 and AMD64. Use the verified
+- Fork source tag: `v5.0.1-mod`. Do not move upstream tags or earlier `-mod` tags.
+- Server image: `ghcr.io/inno-fusion/fleet:v5.0.1-<sha7>` (immutable, what deploys
+  use), plus `:v5.0.1` and `:latest`, for Linux ARM64 and AMD64. Use the verified
   manifest digest for deployment.
-- AI generator image: `ghcr.io/inno-fusion/fleet-ai:v5.0.0-<sha7>`, built from the same
+- AI generator image: `ghcr.io/inno-fusion/fleet-ai:v5.0.1-<sha7>`, built from the same
   commit's `<output>/ai-generator` context (see README, "Self-hosted AI generator").
-- Server/CLI version: `5.0.0-mod`, with the exact version-branch commit embedded.
+- Server/CLI version: `5.0.1-mod`, with the exact version-branch commit embedded.
 - The server binary embeds the dashboard. There is no separate frontend container.
 - MySQL and Redis are dependencies, not modified applications: use maintained,
   pinned official images and persistent MySQL storage.
@@ -41,19 +41,22 @@ On a clean macOS checkout with repository-supported Go/Node, Yarn, Zig, Xcode
 command-line tools:
 
 ```bash
-python3 tools/mod-project/build-release.py --version 5.0.0 --output "$HOME/fleet-release-output"
+V=5.0.1; OUT="$HOME/fleet-release-output-$V"
+python3 tools/mod-project/build-release.py --version "$V" --output "$OUT"
+# Tag and label from the commit the binaries were built from, not from the current checkout.
+REV=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["revision"])' "$OUT/build-provenance.json")
 docker buildx build --platform linux/arm64,linux/amd64 \
-  --build-arg RELEASE_VERSION=5.0.0-mod \
-  --build-arg SOURCE_REVISION="$(git rev-parse HEAD)" \
-  -t "ghcr.io/inno-fusion/fleet:v5.0.0-$(git rev-parse --short=7 HEAD)" \
-  -t ghcr.io/inno-fusion/fleet:v5.0.0 \
+  --build-arg RELEASE_VERSION="$V-mod" \
+  --build-arg SOURCE_REVISION="$REV" \
+  -t "ghcr.io/inno-fusion/fleet:v$V-${REV:0:7}" \
+  -t "ghcr.io/inno-fusion/fleet:v$V" \
   -t ghcr.io/inno-fusion/fleet:latest \
-  --push "$HOME/fleet-release-output"
+  --push "$OUT"
 docker buildx build --platform linux/arm64,linux/amd64 \
-  --build-arg RELEASE_VERSION=5.0.0-mod \
-  --build-arg SOURCE_REVISION="$(git rev-parse HEAD)" \
-  -t "ghcr.io/inno-fusion/fleet-ai:v5.0.0-$(git rev-parse --short=7 HEAD)" \
-  --push "$HOME/fleet-release-output/ai-generator"
+  --build-arg RELEASE_VERSION="$V-mod" \
+  --build-arg SOURCE_REVISION="$REV" \
+  -t "ghcr.io/inno-fusion/fleet-ai:v$V-${REV:0:7}" \
+  --push "$OUT/ai-generator"
 ```
 
 Builders that can't do both platforms in one run build each architecture, push it
@@ -63,7 +66,7 @@ Server cross-builds require CGO and static musl linking for SQLite/FTS5; do not
 substitute `CGO_ENABLED=0` just because that binary compiles. Fleet's vulnerability
 queries use SQLite at runtime. Zig supplies architecture-matched C toolchains.
 The native client components have their own upstream versions, separate from
-Fleet server's 5.0.0. Do not stamp Orbit/Desktop with the server version.
+Fleet server's 5.0.1. Do not stamp Orbit/Desktop with the server version.
 
 The builder creates a fresh detached worktree at the committed source revision,
 installs locked dependencies there, and regenerates all dashboard/bindata assets.
@@ -142,8 +145,9 @@ real credentials and a pilot device; synthetic CSR tests do not establish them.
 ## Future updates
 
 Start from an explicit upstream tag and replay every fork commit by intent:
-`git cherry-pick fleet-v<OLD>..origin/cherry` on a new branch made from
-`fleet-v<NEW>` (`cherry` points at the deployed version branch). Never cherry-pick
+`git cherry-pick fleet-v<OLD>..refs/remotes/origin/v<OLD>` on a new branch made from
+`fleet-v<NEW>`, where `v<OLD>` is the deployed version branch. `cherry` is moved by
+hand after a healthy deploy and can lag behind it. Never cherry-pick
 only the latest commit. `build-release.py` refuses a `--version` that is not the
 upstream tag the commit is built on, and records that tag and commit in
 `build-provenance.json`. Keep raw license checks, privacy defaults, Android
