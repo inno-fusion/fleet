@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -184,6 +185,40 @@ func TestAutofillModels(t *testing.T) {
 		assert.Empty(t, models.Models)
 		assert.Len(t, gen.recorded(), before)
 	})
+
+	t.Run("AI features disabled", func(t *testing.T) {
+		before := len(gen.recorded())
+		svc, ctx, ds := newSelfHostedAutofillTestService(t, gen.srv.URL, 0)
+		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+			cfg := &fleet.AppConfig{}
+			cfg.ServerSettings.AIFeaturesDisabled = true
+			return cfg, nil
+		}
+		models, err := svc.AutofillModels(ctx)
+		require.NoError(t, err)
+		assert.False(t, models.SelfHosted)
+		assert.Empty(t, models.Models)
+		assert.Len(t, gen.recorded(), before)
+	})
+}
+
+func TestAIGeneratorDoesNotFollowRedirects(t *testing.T) {
+	var elsewhere atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { elsewhere.Add(1) }))
+	t.Cleanup(target.Close)
+	gen := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(gen.Close)
+	svc, ctx, _ := newSelfHostedAutofillTestService(t, gen.URL, 0)
+
+	_, err := svc.AutofillModels(ctx)
+	require.Error(t, err)
+	_, _, err = svc.AutofillConfigProfileNameDescription(ctx, "Turn off AirDrop", "apple")
+	require.Error(t, err)
+	_, _, err = svc.AutofillPolicySql(ctx, "SELECT 1;")
+	require.Error(t, err)
+	assert.Zero(t, elsewhere.Load())
 }
 
 // Production runs with private-network blocking on, and the generator sits on a private container network (here,
@@ -237,4 +272,17 @@ func TestAIRequestsNeverGoToFleetDM(t *testing.T) {
 	// Refused before registering with fleetdm.com, which would store a secret.
 	assert.False(t, ds.GetAllMDMConfigAssetsByNameFuncInvoked)
 	assert.False(t, ds.InsertOrReplaceMDMConfigAssetFuncInvoked)
+
+	// A generator URL on fleetdm.com counts as no generator.
+	svc, ctx, ds = newSelfHostedAutofillTestService(t, "https://fleetdm.com/", 0)
+	_, _, err = svc.AutofillConfigProfileNameDescription(ctx, "Turn off AirDrop", "apple")
+	requireBadRequest(t, err, "ai.generator_url")
+	_, err = svc.AutofillConfigProfileContent(ctx, "Turn off AirDrop", "apple", 0)
+	requireBadRequest(t, err, "ai.generator_url")
+	_, _, err = svc.AutofillPolicySql(ctx, "SELECT 1;")
+	requireBadRequest(t, err, "ai.generator_url")
+	models, err := svc.AutofillModels(ctx)
+	require.NoError(t, err)
+	assert.False(t, models.SelfHosted)
+	assert.False(t, ds.GetAllMDMConfigAssetsByNameFuncInvoked)
 }

@@ -47,8 +47,13 @@ func aiModelFromContext(ctx context.Context) string {
 	return model
 }
 
+// aiGeneratorURL treats a fleetdm.com address as unset, so every AI path refuses it like a missing generator.
 func (svc *Service) aiGeneratorURL() string {
-	return strings.TrimSuffix(svc.config.AI.GeneratorURL, "/")
+	u := strings.TrimSuffix(svc.config.AI.GeneratorURL, "/")
+	if u != "" && sendsToFleetDM(u) {
+		return ""
+	}
+	return u
 }
 
 // autofillTimeout is the budget for one AI request: upstream's, or the self-hosted generator's, whose models
@@ -89,10 +94,10 @@ func validateAIModel(ctx context.Context) error {
 
 // aiGeneratorClient is the HTTP client for ai.generator_url. fleethttp's dialer refuses private and loopback addresses
 // to stop requests to URLs that Fleet users set, but ai.generator_url is server configuration, like the S3 or MySQL
-// address, and the generator usually runs on a private container network. A zero timeout leaves the deadline to the
-// caller's context.
+// address, and the generator usually runs on a private container network. Redirects aren't followed, so the bypass
+// never reaches past that address. A zero timeout leaves the deadline to the caller's context.
 func aiGeneratorClient(timeout time.Duration) *http.Client {
-	cli := fleethttp.NewClient(fleethttp.WithTimeout(timeout), fleethttp.WithoutOTEL())
+	cli := fleethttp.NewClient(fleethttp.WithTimeout(timeout), fleethttp.WithoutOTEL(), fleethttp.WithFollowRedir(false))
 	if tr, ok := cli.Transport.(*http.Transport); ok {
 		tr.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	}
@@ -148,8 +153,12 @@ func (svc *Service) AutofillModels(ctx context.Context) (*fleet.AutofillModels, 
 	if err := svc.authorizeConfigProfileWriteOnAnyFleet(ctx); err != nil {
 		return nil, err
 	}
+	appConfig, err := svc.ds.AppConfig(ctx)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get app config")
+	}
 	base := svc.aiGeneratorURL()
-	if base == "" {
+	if base == "" || appConfig.ServerSettings.AIFeaturesDisabled {
 		return &fleet.AutofillModels{Models: []fleet.AutofillModel{}}, nil
 	}
 
