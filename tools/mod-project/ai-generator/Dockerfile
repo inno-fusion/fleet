@@ -1,6 +1,6 @@
 # Build from the context prepare.js writes (build-release.py puts one in <output>/ai-generator), never from
 # this directory: the image needs the website code from the same Fleet commit. Node 22 is what the website runs.
-FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694
+FROM node:22.24.0-alpine3.25@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
 ARG RELEASE_VERSION
 ARG SOURCE_REVISION
 LABEL org.opencontainers.image.title="0xMetaLabs Fleet AI generator" \
