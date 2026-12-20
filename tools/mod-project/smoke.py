@@ -93,6 +93,8 @@ def main():
         check(bool(policy.get("policy")), "unified policies endpoint (new in 5.0.0) takes fleet_id and Premium fields in research")
         request("GET", "/api/v1/fleet/hosts/999999/ai_sessions", token=token, expected=(404,))
         check(True, "host AI sessions (new in 5.0.0) pass the Premium gate in research")
+        request("GET", "/api/v1/fleet/hosts/999999/recovery_lock_password", token=token, expected=(404,))
+        check(True, "Recovery Lock password read (Premium-only since 5.0.1) passes the gate in research")
         request("DELETE", f"/api/v1/fleet/fleets/{team['id']}", token=token, expected=(200, 204))
         check(True, "created fleet removed through EE service")
     else:
@@ -108,6 +110,8 @@ def main():
         check(True, "Premium policy fields (5.0.0 unified endpoint) stay Premium-only in free")
         request("GET", "/api/v1/fleet/hosts/999999/ai_sessions", token=token, expected=(402,))
         check(True, "host AI sessions (new in 5.0.0) stay Premium-only in free")
+        request("GET", "/api/v1/fleet/hosts/999999/recovery_lock_password", token=token, expected=(402,))
+        check(True, "Recovery Lock password read (Premium-only since 5.0.1) stays Premium-only in free")
     print("SMOKE PASS: " + args.expected_tier)
     if args.browser:
         import os
